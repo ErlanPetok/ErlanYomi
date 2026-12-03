@@ -1058,8 +1058,18 @@ let driveBackendAvailable = null;
 const BACKEND_URL_KEY = 'erlanyomi.backendUrl';
 let backendBaseUrl = (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '');
 let onlineCatalogOpen = false;
-let onlineCatalog = { loading:false, error:null, query:'', lang:'en', items:[], backendMissing:false };
+let onlineCatalog = { loading:false, error:null, query:'', lang:'en', items:[], unavailable:[], backendMissing:false };
 const mdPendingChapters = new Map();
+const MD_LANG_LABELS = {
+  en:'English', ja:'Japanese', es:'Spanish', 'es-la':'Spanish (LA)',
+  id:'Indonesian', 'pt-br':'Portuguese (BR)', fr:'French', ru:'Russian',
+  vi:'Vietnamese', ko:'Korean', zh:'Chinese (Simp)', 'zh-hk':'Chinese (Trad)',
+  de:'German', it:'Italian', th:'Thai', ar:'Arabic', tr:'Turkish', uk:'Ukrainian', pl:'Polish'
+};
+function mdLangLabel(code){
+  const c = String(code || '').toLowerCase();
+  return MD_LANG_LABELS[c] || (c ? c.toUpperCase() : 'Unknown');
+}
 
 function load(){
   try{
@@ -1495,6 +1505,18 @@ function mdCoverUrl(rawUrl){
   return s;
 }
 
+function mdProxyPageUrl(rawUrl){
+  return apiEndpoint(`/api/mangadex/page?url=${encodeURIComponent(String(rawUrl || '').trim())}`);
+}
+
+function resolveMdPageUrl(m, ch, rawUrl){
+  if(!rawUrl) return '';
+  if(m && m.sourceType === 'mangadex' && ch && ch._useProxy){
+    return mdProxyPageUrl(rawUrl);
+  }
+  return rawUrl;
+}
+
 async function fetchDriveMangaManifest(folderId = DEFAULT_DRIVE_FOLDER_ID, refresh = false){
   const url = apiEndpoint(`/api/drive-manga?folderId=${encodeURIComponent(folderId)}${refresh ? '&refresh=1' : ''}`);
   try{
@@ -1678,11 +1700,13 @@ async function fetchOnlineCatalogList(){
     if(res.status === 404 || res.status === 405 || !ct.includes('application/json')){
       onlineCatalog.backendMissing = true;
       onlineCatalog.items = [];
+      onlineCatalog.unavailable = [];
       return;
     }
     const data = await res.json();
     if(!res.ok || !data.ok) throw new Error(data?.error || 'Could not load MangaDex catalog');
     onlineCatalog.items = data.mangas || [];
+    onlineCatalog.unavailable = data.unavailableMatches || [];
   }catch(e){
     if(e && e.name === 'TypeError' && !backendBaseUrl){
       onlineCatalog.backendMissing = true;
@@ -1706,11 +1730,50 @@ function toggleOnlineCatalog(){
   renderLibrary();
 }
 
-async function addOrOpenOnlineSeries(mdMangaId, openReaderNow = false){
+function showUnavailableLangModal(title, targetLang, langStats, latestOverall, originalLanguage, mdMangaId, openReaderNow){
+  const o = makeOverlay('mdLangModal', 'min(480px,94vw)');
+  const box = o.querySelector('.modal');
+  const origBit = originalLanguage ? ` · Original: ${esc(mdLangLabel(originalLanguage))}` : '';
+  const latestBit = latestOverall ? `<div class="info">Latest known chapter${originalLanguage ? ` (${esc(mdLangLabel(originalLanguage))})` : ''}: <b>Ch. ${esc(latestOverall)}</b></div>` : '';
+  const rows = (langStats || []).length
+    ? langStats.map(ls => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:10px">
+        <div>
+          <b>${esc(mdLangLabel(ls.lang))}</b>
+          <div class="dim" style="font-size:11px">${ls.latestLabel ? `Latest Ch. ${esc(ls.latestLabel)} · ` : ''}${ls.chapters} hosted ch</div>
+        </div>
+        <button class="btn primary" style="padding:6px 10px;font-size:12px" data-md-pick-lang="${esc(ls.lang)}">▶ Read</button>
+      </div>`).join('')
+    : `<div class="dim" style="font-size:12px">No MangaDex-hosted translations are available for this title (chapters may be external links only).</div>`;
+  box.innerHTML = `
+    <h3>${esc(title || 'MangaDex Series')}</h3>
+    <div class="warn">No readable MangaDex-hosted chapters in <b>${esc(mdLangLabel(targetLang))}</b>.</div>
+    ${latestBit}
+    <div style="font-size:12px;color:var(--dim)">Available translations on MangaDex${origBit}:</div>
+    <div style="display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow:auto">${rows}</div>
+    <div class="actions"><button class="btn" data-md-lang-close>Close</button></div>
+  `;
+  box.addEventListener('click', e => {
+    if(e.target.closest('[data-md-lang-close]')){ o.remove(); return; }
+    const pick = e.target.closest('[data-md-pick-lang]');
+    if(pick){
+      const nextLang = pick.dataset.mdPickLang;
+      o.remove();
+      onlineCatalog.lang = nextLang;
+      addOrOpenOnlineSeries(mdMangaId, openReaderNow, nextLang);
+    }
+  });
+}
+
+async function addOrOpenOnlineSeries(mdMangaId, openReaderNow = false, langOverride = ''){
   if(!mdMangaId) return;
+  const targetLang = String(langOverride || onlineCatalog.lang || 'en').toLowerCase();
+  if(langOverride && onlineCatalog.lang !== targetLang){
+    onlineCatalog.lang = targetLang;
+  }
   showToastText('🌐 Fetching chapter list…');
   try{
-    const url = apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(mdMangaId)}?lang=${encodeURIComponent(onlineCatalog.lang)}`);
+    const url = apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(mdMangaId)}?lang=${encodeURIComponent(targetLang)}`);
     const res = await fetch(url);
     const ct = res.headers.get('content-type') || '';
     if(!ct.includes('application/json')){
@@ -1722,7 +1785,15 @@ async function addOrOpenOnlineSeries(mdMangaId, openReaderNow = false){
     const data = await res.json();
     if(!res.ok || !data.ok) throw new Error(data?.error || 'Could not load manga chapters');
     if(!data.volumes || !data.volumes.length){
-      await uiAlert(`No readable MangaDex-hosted chapters found in "${onlineCatalog.lang.toUpperCase()}" for this title — try switching language or choosing another series.`);
+      showUnavailableLangModal(
+        data.manga?.title,
+        targetLang,
+        data.langStats || [],
+        data.latestOverall || data.manga?.lastChapter,
+        data.manga?.originalLanguage,
+        mdMangaId,
+        openReaderNow
+      );
       return;
     }
     let m = findOnlineSeriesManga(mdMangaId);
@@ -1731,7 +1802,7 @@ async function addOrOpenOnlineSeries(mdMangaId, openReaderNow = false){
       m = emptyManga(data.manga?.title || 'MangaDex Series');
       m.sourceType = 'mangadex';
       m.mdMangaId = mdMangaId;
-      m.mdLang = onlineCatalog.lang;
+      m.mdLang = targetLang;
       m.author = data.manga?.author || '';
       m.coverKey = data.manga?.coverUrl || null;
       m.mdCoverUrl = data.manga?.coverUrl || null;
@@ -1739,12 +1810,14 @@ async function addOrOpenOnlineSeries(mdMangaId, openReaderNow = false){
       state.mangas.unshift(m);
       addedNow = true;
     } else {
-      m.mdLang = onlineCatalog.lang;
+      m.mdLang = targetLang;
       mergeOnlineVolumesIntoManga(m, data);
     }
     state.currentMangaId = m.id;
     save();
     if(openReaderNow){
+      const firstCh = curChapter(m);
+      if(firstCh) ensureChapterReady(m, firstCh).catch(() => {});
       openManga(m.id);
     } else {
       renderLibrary();
@@ -1902,7 +1975,11 @@ async function renderLibrary(){
 
   const onlineCards = (onlineCatalog.items || []).map(item => {
     const inLib = findOnlineSeriesManga(item.id);
-    const metaBits = [item.author, item.year, item.hostedChapters ? `${item.hostedChapters} ch` : item.status].filter(Boolean).join(' · ');
+    const metaBits = [
+      item.author,
+      item.latestChapter ? `Ch. ${item.latestChapter}` : '',
+      item.hostedChapters ? `${item.hostedChapters} ch` : item.status
+    ].filter(Boolean).join(' · ');
     const coverSrc = mdCoverUrl(item.coverUrl);
     const coverHtml = coverSrc
       ? `<img class="drive-cat-cover" src="${esc(coverSrc)}" referrerpolicy="no-referrer" alt="">`
@@ -1922,8 +1999,39 @@ async function renderLibrary(){
     </div>`;
   }).join('');
 
-  const langOpts = [['en','English'],['ja','Japanese'],['es','Spanish'],['id','Indonesian'],['pt-br','Portuguese (BR)'],['fr','French']]
+  const unavailableCards = (onlineCatalog.unavailable || []).map(item => {
+    const coverSrc = mdCoverUrl(item.coverUrl);
+    const coverHtml = coverSrc
+      ? `<img class="drive-cat-cover" src="${esc(coverSrc)}" referrerpolicy="no-referrer" alt="">`
+      : `<div class="drive-cat-cover">🌐</div>`;
+    const latestHeader = item.latestOverall
+      ? `Latest: Ch. ${item.latestOverall}${item.originalLanguage ? ` (${mdLangLabel(item.originalLanguage)})` : ''}`
+      : (item.originalLanguage ? `Original: ${mdLangLabel(item.originalLanguage)}` : 'Other languages');
+    const langBtns = (item.langStats || []).slice(0, 6).map(ls =>
+      `<button class="btn" data-act="switchLangAndOpenOnline" data-md-id="${esc(item.id)}" data-lang="${esc(ls.lang)}" title="Switch to ${esc(mdLangLabel(ls.lang))} and read">${esc(mdLangLabel(ls.lang))}: ${ls.latestLabel ? `Ch. ${esc(ls.latestLabel)}` : `${ls.chapters} ch`}</button>`
+    ).join('');
+    return `<div class="drive-cat-card" style="opacity:.92">
+      ${coverHtml}
+      <div class="drive-cat-info">
+        <div class="drive-cat-name" title="${esc(item.title)}">${esc(item.title)}</div>
+        <div class="drive-cat-meta">Not in ${esc(mdLangLabel(onlineCatalog.lang))} · ${esc(latestHeader)}</div>
+        <div class="drive-cat-actions">${langBtns || `<span class="dim" style="font-size:11px">No MangaDex-hosted chapters</span>`}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  const baseLangPairs = [['en','English'],['ja','Japanese'],['es','Spanish'],['id','Indonesian'],['pt-br','Portuguese (BR)'],['fr','French']];
+  if(onlineCatalog.lang && !baseLangPairs.some(([c]) => c === onlineCatalog.lang)){
+    baseLangPairs.push([onlineCatalog.lang, mdLangLabel(onlineCatalog.lang)]);
+  }
+  const langOpts = baseLangPairs
     .map(([code, lbl]) => `<option value="${code}"${onlineCatalog.lang===code?' selected':''}>${lbl}</option>`).join('');
+
+  const onlineResultsHtml = onlineCards
+    ? `<div class="drive-cat-grid">${onlineCards}</div>${unavailableCards ? `<div class="dim" style="font-size:11px;margin:10px 0 6px">Other matches not available in ${esc(mdLangLabel(onlineCatalog.lang))} (available translations):</div><div class="drive-cat-grid">${unavailableCards}</div>` : ''}`
+    : (unavailableCards
+        ? `<div class="dim" style="font-size:12px;margin:2px 0 8px">No readable chapters in <b>${esc(mdLangLabel(onlineCatalog.lang))}</b> — available translations for matching titles:</div><div class="drive-cat-grid">${unavailableCards}</div>`
+        : `<div class="dim" style="font-size:12px;padding:6px 0">No matching manga with readable chapters in ${esc(mdLangLabel(onlineCatalog.lang))}.</div>`);
 
   const onlineCatalogBar = onlineCatalogOpen ? `
     <div class="drive-cat-bar" id="onlineCatalogBar">
@@ -1953,9 +2061,7 @@ async function renderLibrary(){
             ? `<div class="dim" style="font-size:12px;padding:6px 0">Loading MangaDex catalog…</div>`
             : (onlineCatalog.error
                 ? `<div class="dim" style="font-size:12px;padding:6px 0">⚠ ${esc(onlineCatalog.error)}</div>`
-                : (onlineCards
-                    ? `<div class="drive-cat-grid">${onlineCards}</div>`
-                    : `<div class="dim" style="font-size:12px;padding:6px 0">No matching manga found in ${esc(onlineCatalog.lang.toUpperCase())}.</div>`)))}
+                : onlineResultsHtml))}
     </div>` : '';
 
   const shelfChips = [['all','All'],['reading','Reading'],['completed','Completed'],['plan','Plan to Read'],['hold','On Hold'],['rereading','Re-reading']]
@@ -2835,9 +2941,15 @@ function renderStats(){
         if(!chObj) return;
         if(m.sourceType === 'mangadex'){
           await ensureChapterReady(m, chObj);
-          if(chObj.keys?.[p - 1]){
+          const rawU = chObj.keys?.[p - 1];
+          if(rawU){
             en.target.referrerPolicy = 'no-referrer';
-            en.target.src = chObj.keys[p - 1];
+            en.target.onerror = () => {
+              en.target.onerror = null;
+              chObj._useProxy = true;
+              en.target.src = mdProxyPageUrl(rawU);
+            };
+            en.target.src = resolveMdPageUrl(m, chObj, rawU);
           }
         } else if(m.sourceType === 'gdrive' && chObj.keys?.[p - 1]){
           const dUrl = driveDirectImageUrl(chObj.keys[p - 1]);
@@ -3082,12 +3194,13 @@ function maxCacheSize(){
   if(rs.preload === 'all') return 800;
   return rs.strip ? MAX_PAGE_CACHE * 4 : MAX_PAGE_CACHE + 4;
 }
-async function ensureChapterReady(m, ch){
+async function ensureChapterReady(m, ch, forceRefresh = false){
   if(!ch || m.sourceType !== 'mangadex' || !ch.mdChapterId) return;
-  if(ch.keys && ch.keys.length && ch._keysFetchedAt && (Date.now() - ch._keysFetchedAt) < 8 * 60 * 1000) return;
-  if(mdPendingChapters.has(ch.mdChapterId)) return mdPendingChapters.get(ch.mdChapterId);
+  if(!forceRefresh && ch.keys && ch.keys.length && ch._keysFetchedAt && (Date.now() - ch._keysFetchedAt) < 8 * 60 * 1000) return;
+  const pendKey = ch.mdChapterId + (forceRefresh ? ':refresh' : '');
+  if(mdPendingChapters.has(pendKey)) return mdPendingChapters.get(pendKey);
   const promise = (async () => {
-    const res = await fetch(apiEndpoint(`/api/mangadex/chapter/${encodeURIComponent(ch.mdChapterId)}`));
+    const res = await fetch(apiEndpoint(`/api/mangadex/chapter/${encodeURIComponent(ch.mdChapterId)}${forceRefresh ? '?refresh=1' : ''}`));
     const ct = res.headers.get('content-type') || '';
     if(!ct.includes('application/json')) throw new Error('no-mangadex');
     const data = await res.json();
@@ -3098,9 +3211,9 @@ async function ensureChapterReady(m, ch){
     ch.pageCount = urls.length;
     ch._keysFetchedAt = Date.now();
   })().finally(() => {
-    mdPendingChapters.delete(ch.mdChapterId);
+    mdPendingChapters.delete(pendKey);
   });
-  mdPendingChapters.set(ch.mdChapterId, promise);
+  mdPendingChapters.set(pendKey, promise);
   return promise;
 }
 async function getPageFile(m, ch, page){
@@ -3167,7 +3280,7 @@ async function getPageRenderable(m, ch, page){
   const isHttp = m.sourceType === 'mangadex' || String(pathKey).startsWith('http://') || String(pathKey).startsWith('https://');
   const isDrive = m.sourceType === 'gdrive' || String(pathKey).startsWith('gdrive:');
   if(isHttp){
-    return { url: pathKey, isDirect: true };
+    return { url: resolveMdPageUrl(m, ch, pathKey), rawUrl: pathKey, isDirect: true, isMangaDex: m.sourceType === 'mangadex' };
   }
   if(isDrive && driveBackendAvailable === false && !backendBaseUrl){
     return { url: driveDirectImageUrl(pathKey), isDirect: true };
@@ -3177,10 +3290,61 @@ async function getPageRenderable(m, ch, page){
     return { blob, isDirect: false };
   }catch(err){
     if(err && err.message === 'use-direct-img'){
-      if(isHttp) return { url: pathKey, isDirect: true };
+      if(isHttp) return { url: resolveMdPageUrl(m, ch, pathKey), rawUrl: pathKey, isDirect: true, isMangaDex: m.sourceType === 'mangadex' };
       if(isDrive) return { url: driveDirectImageUrl(pathKey), isDirect: true };
     }
     throw err;
+  }
+}
+
+function loadImageWithEvents(img, url){
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = ok => {
+      if(settled) return;
+      settled = true;
+      img.onload = null;
+      img.onerror = null;
+      if(ok && img.naturalWidth > 0) resolve(img);
+      else reject(new Error('img-load-failed'));
+    };
+    img.onload = () => done(true);
+    img.onerror = () => done(false);
+    img.src = url;
+    if(img.complete){
+      queueMicrotask(() => done(img.naturalWidth > 0));
+    }
+  });
+}
+
+async function loadDirectReaderImage(entry, m, ch, pageNum){
+  const img = new Image();
+  if(entry.isDirect) img.referrerPolicy = 'no-referrer';
+  img.alt = '';
+  img.draggable = false;
+  try{
+    return await loadImageWithEvents(img, entry.url);
+  }catch(_){
+    if(m && m.sourceType === 'mangadex' && ch && entry.rawUrl){
+      if(!ch._useProxy){
+        ch._useProxy = true;
+        try{
+          return await loadImageWithEvents(img, mdProxyPageUrl(entry.rawUrl));
+        }catch(__){}
+      }
+      if(ch.mdChapterId){
+        try{
+          await ensureChapterReady(m, ch, true);
+          const refreshedRaw = ch.keys && ch.keys[pageNum - 1];
+          if(refreshedRaw){
+            ch._useProxy = true;
+            return await loadImageWithEvents(img, mdProxyPageUrl(refreshedRaw));
+          }
+        }catch(___){}
+      }
+      throw new Error('no-mangadex-page');
+    }
+    throw new Error('img-load-failed');
   }
 }
 async function maybeTrimPageBlob(cacheKey, blob){
@@ -3222,21 +3386,22 @@ async function maybeTrimPageBlob(cacheKey, blob){
 }
 function errMsg(err){
   const c = err && err.message;
-  if(c === 'no-perm')   return 'The browser needs your OK again to read this folder.';
-  if(c === 'no-handle') return 'This folder is not connected in this browser yet.';
-  if(c === 'no-file')   return 'Page file missing — folder may have changed.';
-  if(c === 'no-blob')   return 'Page image missing from storage.';
-  if(c === 'no-drive')    return 'Could not stream page from Google Drive.';
-  if(c === 'no-mangadex') return 'Could not load chapter pages from MangaDex (may require the Node server).';
-  if(c === 'no-source')   return 'No images linked for this manga.';
+  if(c === 'no-perm')          return 'The browser needs your OK again to read this folder.';
+  if(c === 'no-handle')        return 'This folder is not connected in this browser yet.';
+  if(c === 'no-file')          return 'Page file missing — folder may have changed.';
+  if(c === 'no-blob')          return 'Page image missing from storage.';
+  if(c === 'no-drive')         return 'Could not stream page from Google Drive.';
+  if(c === 'no-mangadex')      return 'Could not load chapter pages from MangaDex (may require the Node server).';
+  if(c === 'no-mangadex-page') return 'Could not load this MangaDex page image right now.';
+  if(c === 'no-source')        return 'No images linked for this manga.';
   return 'Could not load page.';
 }
 function prefetchAround(m, ch, page){
   if(!ch) return;
   const n = ch.pageCount || 0;
   if(rs.preload === 'all'){ preloadChapter(m, ch, page); return; }
-  const around = isDouble() ? [page + 2, page + 3, page + 4, page - 1, page - 2]
-                            : [page + 1, page - 1, page + 2];
+  const around = isDouble() ? [page + 2, page + 3, page + 4, page + 5, page - 1, page - 2]
+                            : [page + 1, page + 2, page + 3, page - 1];
   for(const p of around){
     if(p < 1 || p > n) continue;
     const pathKey = ch.keys ? ch.keys[p - 1] : null;
@@ -3244,7 +3409,7 @@ function prefetchAround(m, ch, page){
       if(pathKey){
         const pre = new Image();
         pre.referrerPolicy = 'no-referrer';
-        pre.src = pathKey;
+        pre.src = resolveMdPageUrl(m, ch, pathKey);
       }
       continue;
     }
@@ -3257,6 +3422,19 @@ function prefetchAround(m, ch, page){
     const key = pageCacheKey(m, ch, p);
     if(!key || pageCache.has(key)) continue;
     getPageFile(m, ch, p).catch(() => {});
+  }
+  if(m.sourceType === 'mangadex' && n && page >= Math.max(1, n - 2)){
+    const nx = chapterNeighbor(m, 1);
+    if(nx && nx.ch){
+      ensureChapterReady(m, nx.ch).then(() => {
+        if(nx.ch.keys && nx.ch.keys[0]){
+          if(ch._useProxy) nx.ch._useProxy = true;
+          const pre = new Image();
+          pre.referrerPolicy = 'no-referrer';
+          pre.src = resolveMdPageUrl(m, nx.ch, nx.ch.keys[0]);
+        }
+      }).catch(() => {});
+    }
   }
 }
 async function preloadChapter(m, ch, fromPage){
@@ -3316,11 +3494,14 @@ function clearPaged(){
 }
 function emptyStateHTML(m, msg, code){
   const needsAccess = m.sourceType === 'folder' && (code === 'no-perm' || code === 'no-handle');
+  const isStreamErr = m.sourceType === 'mangadex' || m.sourceType === 'gdrive';
   const main = needsAccess
     ? `<button class="btn primary" data-act="grantFolder" data-id="${m.id}">🔓 Tap to allow folder access</button>
        <div style="margin-top:8px"><button class="btn" data-act="openFolder" data-id="${m.id}">🔗 Choose folder again</button></div>
        <div style="margin-top:10px;font-size:11px;opacity:.75">Allowing access keeps your saved progress, counters and chapter edits. Only choose the folder again if it was moved or renamed.</div>`
-    : `<button class="btn primary" data-act="openFolder" data-id="${m.id}">🔗 Link folder</button>`;
+    : (isStreamErr
+        ? `<button class="btn primary" data-act="retryReaderPage">🔄 Retry page</button>`
+        : `<button class="btn primary" data-act="openFolder" data-id="${m.id}">🔗 Link folder</button>`);
   return `
     <div>${msg}</div>
     <div style="margin-top:8px">Counters are safe — <b>${m.events.length}</b> counts preserved.</div>
@@ -3345,6 +3526,13 @@ async function loadCurrentPage(){
     return;
   }
   if(m.sourceType === 'mangadex'){
+    if(!ch.keys || !ch.keys.length){
+      clearPaged();
+      if(empty){
+        empty.style.display = '';
+        empty.textContent = 'Loading chapter pages…';
+      }
+    }
     try{ await ensureChapterReady(m, ch); }
     catch(err){
       if(token !== currentPageLoadToken) return;
@@ -3373,11 +3561,17 @@ async function loadCurrentPage(){
   setProgress(total ? m.page / total : 0);
   const rtl = m.readingDirection !== 'ltr';
   let pages = spreadPagesFor(m, ch, m.page, total);
+  const loadIndicatorTimer = setTimeout(() => {
+    if(token === currentPageLoadToken && empty && !currentDisplayImg){
+      empty.style.display = '';
+      empty.textContent = `Loading p. ${m.page}…`;
+    }
+  }, 140);
   try{
     const items = await Promise.all(pages.map(p => getPageRenderable(m, ch, p)));
     const blobUrlsToRevoke = [];
     const resolvedUrls = await Promise.all(items.map(async (item, idx) => {
-      if(item.isDirect) return { url: item.url, isDirect: true };
+      if(item.isDirect) return { url: item.url, rawUrl: item.rawUrl, isDirect: true };
       const finalBlob = rs.autoTrim
         ? await maybeTrimPageBlob(pageCacheKey(m, ch, pages[idx]) || (m.id + '|' + pages[idx]), item.blob)
         : item.blob;
@@ -3385,16 +3579,21 @@ async function loadCurrentPage(){
       blobUrlsToRevoke.push(objUrl);
       return { url: objUrl, isDirect: false };
     }));
-    if(token !== currentPageLoadToken){ blobUrlsToRevoke.forEach(u => URL.revokeObjectURL(u)); return; }
-    let imgs = resolvedUrls.map(entry => {
+    if(token !== currentPageLoadToken){ clearTimeout(loadIndicatorTimer); blobUrlsToRevoke.forEach(u => URL.revokeObjectURL(u)); return; }
+    let imgs = await Promise.all(resolvedUrls.map((entry, idx) => {
+      if(entry.isDirect){
+        return loadDirectReaderImage(entry, m, ch, pages[idx]);
+      }
       const i = new Image();
-      if(entry.isDirect) i.referrerPolicy = 'no-referrer';
-      i.src = entry.url;
       i.alt = '';
       i.draggable = false;
-      return i;
-    });
-    await Promise.all(imgs.map(i => i.decode().catch(() => {})));
+      i.src = entry.url;
+      return i.decode().catch(() => {}).then(() => {
+        if(!i.naturalWidth) throw new Error('img-load-failed');
+        return i;
+      });
+    }));
+    clearTimeout(loadIndicatorTimer);
     if(token !== currentPageLoadToken){ blobUrlsToRevoke.forEach(u => URL.revokeObjectURL(u)); return; }
     imgs.forEach((i, idx) => {
       const k = pageCacheKey(m, ch, pages[idx]);
@@ -3425,7 +3624,6 @@ async function loadCurrentPage(){
     stage.appendChild(w);
     currentDisplayImg = w;
     if(rs.keepZoom && zoomState.scale !== 1){
-      /* carry the zoom over: start at the top corner in reading direction, and redo it once the image has its real size */
       zoomState.snapTop = zoomState.scale > 1; applyZoom();
       w.querySelectorAll('img').forEach(im => { if(!im.complete) im.addEventListener('load', () => {
         if(currentDisplayImg === w && rs.keepZoom){ zoomState.snapTop = zoomState.scale > 1; applyZoom(); }
@@ -3436,10 +3634,11 @@ async function loadCurrentPage(){
     updateReaderMeta();
     setProgress(total ? (m.page + pages.length - 1) / total : 0);
     if('requestIdleCallback' in window){
-      requestIdleCallback(() => prefetchAround(m, ch, m.page), { timeout: 500 });
-    } else setTimeout(() => prefetchAround(m, ch, m.page), 30);
+      requestIdleCallback(() => prefetchAround(m, ch, m.page), { timeout: 250 });
+    } else setTimeout(() => prefetchAround(m, ch, m.page), 16);
     scheduleAdvance();
   }catch(err){
+    clearTimeout(loadIndicatorTimer);
     if(token !== currentPageLoadToken) return;
     clearPaged();
     if(empty){
@@ -3588,25 +3787,29 @@ function renderStrip(m, ch){
     st.loading.add(i);
     try{
       const item = await getPageRenderable(m, ch, i);
-      let url = item.url;
-      if(!item.isDirect){
+      let img;
+      if(item.isDirect){
+        if(stripState !== st) return;
+        img = await loadDirectReaderImage(item, m, ch, i);
+        if(stripState !== st) return;
+      } else {
         const file = rs.autoTrim ? await maybeTrimPageBlob(pageCacheKey(m, ch, i) || (m.id + '|' + i), item.blob) : item.blob;
         if(stripState !== st) return;
-        url = URL.createObjectURL(file);
-      } else if(stripState !== st) return;
-      const img = new Image();
-      if(item.isDirect) img.referrerPolicy = 'no-referrer';
-      img.alt = ''; img.draggable = false; img.src = url;
-      try{ await img.decode(); }catch(e){}
-      if(stripState !== st){ if(!item.isDirect) URL.revokeObjectURL(url); return; }
-      if(!item.isDirect) st.urls.push(url);
+        const url = URL.createObjectURL(file);
+        img = new Image();
+        img.alt = ''; img.draggable = false; img.src = url;
+        try{ await img.decode(); }catch(e){}
+        if(stripState !== st){ URL.revokeObjectURL(url); return; }
+        if(!img.naturalWidth){ URL.revokeObjectURL(url); throw new Error('img-load-failed'); }
+        st.urls.push(url);
+      }
       placeStripImage(st, i, img);
       st.loaded.add(i);
     }catch(err){
       if(stripState === st){
         const w = wraps[i - 1];
         w.classList.add('err');
-        w.innerHTML = `<span class="sp-n">Page ${i} failed to load</span>`;
+        w.innerHTML = `<span class="sp-n">Page ${i} failed to load</span> <button class="btn" data-strip-retry="${i}" style="margin-left:8px;padding:4px 8px;font-size:11px">Retry</button>`;
         if(!st.errShown){ st.errShown = true; showToastText(esc(errMsg(err))); }
       }
     }finally{ st.loading.delete(i); }
@@ -3625,6 +3828,14 @@ function renderStrip(m, ch){
 
   strip.addEventListener('scroll', onStripScroll, { passive: true });
   strip.addEventListener('click', e => {
+    const rb = e.target.closest('[data-strip-retry]');
+    if(rb){
+      const pg = parseInt(rb.dataset.stripRetry, 10);
+      const w = wraps[pg - 1];
+      if(w){ w.classList.remove('err'); w.innerHTML = `<span class="sp-n">${pg}</span>`; }
+      st.loadPage(pg);
+      return;
+    }
     const nb = e.target.closest('[data-strip-nav]');
     if(nb){ goChapterRel(parseInt(nb.dataset.stripNav, 10)); return; }
     middleTap();
@@ -5460,6 +5671,17 @@ function handleMainAction(e){
     if(act === 'closeOnlineCatalog'){ onlineCatalogOpen = false; renderLibrary(); return; }
     if(act === 'addOnlineSeries'){ addOrOpenOnlineSeries(btn.dataset.mdId, false); return; }
     if(act === 'readOnlineSeries'){ addOrOpenOnlineSeries(btn.dataset.mdId, true); return; }
+    if(act === 'switchLangAndOpenOnline'){ addOrOpenOnlineSeries(btn.dataset.mdId, true, btn.dataset.lang); return; }
+    if(act === 'retryReaderPage'){
+      const mm = currentManga(), cc = mm && curChapter(mm);
+      if(mm && cc && mm.sourceType === 'mangadex'){
+        cc._useProxy = true;
+        ensureChapterReady(mm, cc, true).catch(() => {}).finally(() => loadCurrentPage());
+      } else {
+        loadCurrentPage();
+      }
+      return;
+    }
     if(act === 'importSave'){ importSave(); return; }
     if(act === 'saveSnapNow'){ saveAutoSnapshot('Manual snapshot'); renderStats(); showToastText('📌 Snapshot saved'); return; }
     if(act === 'restoreSnap'){ restoreSnapshot(parseInt(btn.dataset.idx, 10)); return; }

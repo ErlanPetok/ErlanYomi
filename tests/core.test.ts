@@ -169,3 +169,29 @@ test('restoreVercelApiUrl reconstructs rewritten /api/:path* paths and query par
   );
 });
 
+test('mangadexParser expands Spanish, summarizes feed languages, and validates at-home URLs', () => {
+  assert.deepEqual(mangadexParser.expandMangaDexLangFilter('es'), ['es', 'es-la']);
+  assert.deepEqual(mangadexParser.expandMangaDexLangFilter('id'), ['id']);
+
+  const summary = mangadexParser.summarizeFeedLanguages([
+    { attributes: { translatedLanguage: 'en', chapter: '100', pages: 20, externalUrl: null } },
+    { attributes: { translatedLanguage: 'en', chapter: '99', pages: 18, externalUrl: null } },
+    { attributes: { translatedLanguage: 'id', chapter: '67', pages: 22, externalUrl: null } },
+    { attributes: { translatedLanguage: 'es-la', chapter: '77', pages: 19, externalUrl: null } },
+    { attributes: { translatedLanguage: 'ja', chapter: '101', pages: 0, externalUrl: 'https://example.com' } }
+  ]);
+  assert.equal(summary.latestOverall, '101');
+  assert.equal(summary.langs.length, 3);
+  assert.deepEqual(summary.langs.map(l => [l.lang, l.chapters, l.latestLabel]), [
+    ['en', 2, '100'],
+    ['es-la', 1, '77'],
+    ['id', 1, '67']
+  ]);
+
+  assert.equal(mangadexParser.isAllowedAtHomeUrl('https://cmdxd98sb0x3yprd.mangadex.network/data-saver/abc/1.jpg'), true);
+  assert.equal(mangadexParser.isAllowedAtHomeUrl('https://uploads.mangadex.org/data/abc/1.png'), true);
+  assert.equal(mangadexParser.isAllowedAtHomeUrl('http://127.0.0.1/data/abc/1.jpg'), false);
+  assert.equal(mangadexParser.isAllowedAtHomeUrl('https://evil.example.com/data-saver/abc/1.jpg'), false);
+});
+
+

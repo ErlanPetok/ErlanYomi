@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('path');
+const { Readable } = require('stream');
 const { extractDriveFolderId } = require('./lib/driveParser');
 const { DEFAULT_DRIVE_FOLDER_ID, crawlDriveRoot } = require('./lib/driveCrawler');
 const {
@@ -7,7 +8,10 @@ const {
   pickCoverUrl,
   extractAuthorName,
   buildMangaDexVolumes,
-  buildAtHomePageUrls
+  buildAtHomePageUrls,
+  expandMangaDexLangFilter,
+  summarizeFeedLanguages,
+  isAllowedAtHomeUrl
 } = require('./lib/mangadexParser');
 
 const app = express();
@@ -93,24 +97,65 @@ app.get('/api/drive-image/:fileId', async (req, res) => {
   return res.status(502).json({ error: 'Could not load Google Drive image' });
 });
 
+async function getHostedSummaryForLangs(mangaId, langFilters) {
+  const params = new URLSearchParams();
+  params.set('limit', '1');
+  for (const l of langFilters) params.append('translatedLanguage[]', l);
+  params.set('includeExternalUrl', '0');
+  params.append('contentRating[]', 'safe');
+  params.append('contentRating[]', 'suggestive');
+  params.set('order[chapter]', 'desc');
+  const j = await fetchJson(`https://api.mangadex.org/manga/${encodeURIComponent(mangaId)}/feed?${params.toString()}`);
+  const first = (j.data || [])[0];
+  const pages = Number(first?.attributes?.pages || 0);
+  const total = Number(j.total || 0);
+  return {
+    hostedChapters: pages > 0 ? total : 0,
+    latestChapter: first?.attributes?.chapter ? String(first.attributes.chapter) : null
+  };
+}
+
+async function getAllLangBreakdown(mangaId, metaAttrs) {
+  const params = new URLSearchParams();
+  params.set('limit', '500');
+  params.append('contentRating[]', 'safe');
+  params.append('contentRating[]', 'suggestive');
+  params.set('order[chapter]', 'desc');
+  const feedJson = await fetchJson(`https://api.mangadex.org/manga/${encodeURIComponent(mangaId)}/feed?${params.toString()}`);
+  const summary = summarizeFeedLanguages(feedJson.data || []);
+  const metaLast = metaAttrs?.lastChapter ? String(metaAttrs.lastChapter).trim() : null;
+  let latestOverall = summary.latestOverall;
+  if (metaLast && (!latestOverall || Number(metaLast) > Number(latestOverall))) {
+    latestOverall = metaLast;
+  }
+  return {
+    originalLanguage: metaAttrs?.originalLanguage || null,
+    latestOverall,
+    langStats: summary.langs
+  };
+}
+
 app.get('/api/mangadex/list', async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
     const rawLang = String(req.query.lang || 'en').trim();
     const lang = /^[a-z]{2}(?:-[a-z]{2,4})?$/i.test(rawLang) ? rawLang.toLowerCase() : 'en';
+    const langFilters = expandMangaDexLangFilter(lang);
     const limit = Math.min(24, Math.max(1, parseInt(req.query.limit, 10) || 18));
-    const cacheKey = `${lang}|${limit}|${q.toLowerCase()}`;
+    const cacheKey = `v2|${lang}|${limit}|${q.toLowerCase()}`;
     const hit = mdListCache.get(cacheKey);
     if (hit && (Date.now() - hit.fetchedAt) < MD_LIST_TTL_MS) {
       return res.json(hit);
     }
 
     const params = new URLSearchParams();
-    params.set('limit', String(limit));
+    params.set('limit', q ? '12' : '24');
     params.append('includes[]', 'cover_art');
     params.append('includes[]', 'author');
-    params.append('availableTranslatedLanguage[]', lang);
-    params.set('hasAvailableChapters', 'true');
+    if (!q) {
+      for (const l of langFilters) params.append('availableTranslatedLanguage[]', l);
+      params.set('hasAvailableChapters', 'true');
+    }
     params.append('contentRating[]', 'safe');
     params.append('contentRating[]', 'suggestive');
     if (q) {
@@ -119,17 +164,61 @@ app.get('/api/mangadex/list', async (req, res) => {
     params.set('order[followedCount]', 'desc');
 
     const json = await fetchJson(`https://api.mangadex.org/manga?${params.toString()}`);
-    const mangas = (json.data || []).map(item => ({
-      id: item.id,
-      title: pickBestTitle(item.attributes?.title, item.attributes?.altTitles),
-      author: extractAuthorName(item),
-      status: item.attributes?.status || '',
-      year: item.attributes?.year || null,
-      coverUrl: pickCoverUrl(item, '256'),
-      coverLargeUrl: pickCoverUrl(item, '512')
+    const rawItems = json.data || [];
+
+    const checked = await Promise.all(rawItems.map(async item => {
+      let summary = { hostedChapters: 0, latestChapter: null };
+      try {
+        summary = await getHostedSummaryForLangs(item.id, langFilters);
+      } catch (_) {}
+      return {
+        item,
+        hostedChapters: summary.hostedChapters,
+        latestChapter: summary.latestChapter
+      };
     }));
 
-    const payload = { ok: true, lang, q, fetchedAt: Date.now(), mangas };
+    const mangas = checked
+      .filter(x => x.hostedChapters > 0)
+      .slice(0, limit)
+      .map(({ item, hostedChapters, latestChapter }) => ({
+        id: item.id,
+        title: pickBestTitle(item.attributes?.title, item.attributes?.altTitles),
+        author: extractAuthorName(item),
+        status: item.attributes?.status || '',
+        year: item.attributes?.year || null,
+        originalLanguage: item.attributes?.originalLanguage || null,
+        lastChapter: item.attributes?.lastChapter || null,
+        hostedChapters,
+        latestChapter,
+        coverUrl: pickCoverUrl(item, '256'),
+        coverLargeUrl: pickCoverUrl(item, '512')
+      }));
+
+    let unavailableMatches = [];
+    if (q) {
+      const noHosted = checked.filter(x => x.hostedChapters === 0).slice(0, 5);
+      unavailableMatches = await Promise.all(noHosted.map(async ({ item }) => {
+        let breakdown = { originalLanguage: item.attributes?.originalLanguage || null, latestOverall: item.attributes?.lastChapter || null, langStats: [] };
+        try {
+          breakdown = await getAllLangBreakdown(item.id, item.attributes);
+        } catch (_) {}
+        return {
+          id: item.id,
+          title: pickBestTitle(item.attributes?.title, item.attributes?.altTitles),
+          author: extractAuthorName(item),
+          status: item.attributes?.status || '',
+          year: item.attributes?.year || null,
+          coverUrl: pickCoverUrl(item, '256'),
+          originalLanguage: breakdown.originalLanguage,
+          latestOverall: breakdown.latestOverall,
+          langStats: breakdown.langStats
+        };
+      }));
+      unavailableMatches = unavailableMatches.filter(x => x.langStats.length > 0 || x.latestOverall);
+    }
+
+    const payload = { ok: true, lang, q, fetchedAt: Date.now(), mangas, unavailableMatches };
     if (mdListCache.size > 60) mdListCache.delete(mdListCache.keys().next().value);
     mdListCache.set(cacheKey, payload);
     res.json(payload);
@@ -147,8 +236,9 @@ app.get('/api/mangadex/manga/:mangaId', async (req, res) => {
     }
     const rawLang = String(req.query.lang || 'en').trim();
     const lang = /^[a-z]{2}(?:-[a-z]{2,4})?$/i.test(rawLang) ? rawLang.toLowerCase() : 'en';
+    const langFilters = expandMangaDexLangFilter(lang);
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
-    const cacheKey = `${mangaId}|${lang}`;
+    const cacheKey = `v2|${mangaId}|${lang}`;
     const hit = mdMangaCache.get(cacheKey);
     if (!refresh && hit && (Date.now() - hit.fetchedAt) < MD_LIST_TTL_MS) {
       return res.json(hit);
@@ -165,7 +255,7 @@ app.get('/api/mangadex/manga/:mangaId', async (req, res) => {
       const params = new URLSearchParams();
       params.set('limit', '500');
       params.set('offset', String(offset));
-      params.append('translatedLanguage[]', lang);
+      for (const l of langFilters) params.append('translatedLanguage[]', l);
       params.set('includeExternalUrl', '0');
       params.append('contentRating[]', 'safe');
       params.append('contentRating[]', 'suggestive');
@@ -180,6 +270,12 @@ app.get('/api/mangadex/manga/:mangaId', async (req, res) => {
     }
 
     const built = buildMangaDexVolumes(allFeed);
+    let breakdown = null;
+    if (!built.volumes.length) {
+      try {
+        breakdown = await getAllLangBreakdown(mangaId, meta.attributes);
+      } catch (_) {}
+    }
     const payload = {
       ok: true,
       lang,
@@ -190,9 +286,12 @@ app.get('/api/mangadex/manga/:mangaId', async (req, res) => {
         author: extractAuthorName(meta),
         status: meta.attributes?.status || '',
         year: meta.attributes?.year || null,
+        originalLanguage: meta.attributes?.originalLanguage || null,
+        lastChapter: meta.attributes?.lastChapter || null,
         coverUrl: pickCoverUrl(meta, '512') || pickCoverUrl(meta, '256')
       },
-      ...built
+      ...built,
+      ...(breakdown ? { langStats: breakdown.langStats, latestOverall: breakdown.latestOverall } : {})
     };
 
     if (mdMangaCache.size > 80) mdMangaCache.delete(mdMangaCache.keys().next().value);
@@ -210,12 +309,13 @@ app.get('/api/mangadex/chapter/:chapterId', async (req, res) => {
     if (!/^[0-9a-f-]{20,40}$/i.test(chapterId)) {
       return res.status(400).json({ ok: false, error: 'Invalid MangaDex chapter ID' });
     }
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const hit = mdChapterCache.get(chapterId);
-    if (hit && (Date.now() - hit.fetchedAt) < MD_AT_HOME_TTL_MS) {
+    if (!refresh && hit && (Date.now() - hit.fetchedAt) < MD_AT_HOME_TTL_MS) {
       return res.json(hit);
     }
 
-    const atHome = await fetchJson(`https://api.mangadex.org/at-home/server/${encodeURIComponent(chapterId)}`);
+    const atHome = await fetchJson(`https://api.mangadex.org/at-home/server/${encodeURIComponent(chapterId)}?forcePort443=true`);
     const dataSaverUrls = buildAtHomePageUrls(atHome, true);
     const dataUrls = buildAtHomePageUrls(atHome, false);
     if (!dataSaverUrls.length && !dataUrls.length) {
@@ -235,6 +335,45 @@ app.get('/api/mangadex/chapter/:chapterId', async (req, res) => {
   } catch (err) {
     console.error('MangaDex chapter error:', err);
     res.status(502).json({ ok: false, error: err.message || 'Could not resolve chapter pages' });
+  }
+});
+
+app.get('/api/mangadex/page', async (req, res) => {
+  const target = String(req.query.url || '').trim();
+  if (!isAllowedAtHomeUrl(target)) {
+    return res.status(400).json({ error: 'Invalid MangaDex page URL' });
+  }
+  try {
+    const upstream = await fetch(target, {
+      headers: {
+        'User-Agent': 'ErlanYomi/1.0 (+https://github.com/ErlanPetok/ErlanYomi)',
+        'Referer': 'https://mangadex.org/'
+      }
+    });
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({ error: `Upstream page returned ${upstream.status}` });
+    }
+    const ctype = upstream.headers.get('content-type') || 'image/jpeg';
+    const clen = upstream.headers.get('content-length');
+    res.setHeader('Content-Type', ctype.startsWith('image/') ? ctype : 'image/jpeg');
+    if (clen) res.setHeader('Content-Length', clen);
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    if (upstream.body && typeof Readable.fromWeb === 'function') {
+      const nodeStream = Readable.fromWeb(upstream.body);
+      nodeStream.on('error', () => {
+        if (!res.headersSent) res.status(502).end();
+        else res.end();
+      });
+      return nodeStream.pipe(res);
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    return res.send(buf);
+  } catch (err) {
+    console.error('MangaDex page proxy error:', err);
+    if (!res.headersSent) {
+      return res.status(502).json({ error: 'Could not stream MangaDex page' });
+    }
+    return res.end();
   }
 });
 
@@ -258,7 +397,7 @@ app.get('/api/mangadex/cover/:mangaId/:fileName', async (req, res) => {
     const ctype = upstream.headers.get('content-type') || 'image/jpeg';
     const buf = Buffer.from(await upstream.arrayBuffer());
     res.setHeader('Content-Type', ctype.startsWith('image/') ? ctype : 'image/jpeg');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
     return res.send(buf);
   } catch (err) {
     console.error('MangaDex cover error:', err);
