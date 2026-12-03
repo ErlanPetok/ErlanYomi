@@ -308,9 +308,13 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`ErlanYomi listening on http://${HOST}:${PORT}`);
-  getDriveManifest(DEFAULT_DRIVE_FOLDER_ID, false).catch(err => {
-    console.warn('Background Drive prewarm skipped:', err.message);
+if (require.main === module) {
+  app.listen(PORT, HOST, () => {
+    console.log(`ErlanYomi listening on http://${HOST}:${PORT}`);
+    getDriveManifest(DEFAULT_DRIVE_FOLDER_ID, false).catch(err => {
+      console.warn('Background Drive prewarm skipped:', err.message);
+    });
   });
-});
+}
+
+module.exports = app;
