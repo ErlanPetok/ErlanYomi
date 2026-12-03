@@ -105,9 +105,8 @@ app.get('/api/mangadex/list', async (req, res) => {
       return res.json(hit);
     }
 
-    const fetchLimit = Math.min(40, Math.max(limit * 2, 24));
     const params = new URLSearchParams();
-    params.set('limit', String(fetchLimit));
+    params.set('limit', String(limit));
     params.append('includes[]', 'cover_art');
     params.append('includes[]', 'author');
     params.append('availableTranslatedLanguage[]', lang);
@@ -120,44 +119,15 @@ app.get('/api/mangadex/list', async (req, res) => {
     params.set('order[followedCount]', 'desc');
 
     const json = await fetchJson(`https://api.mangadex.org/manga?${params.toString()}`);
-    const candidates = json.data || [];
-    const mangas = [];
-    for (let i = 0; i < candidates.length && mangas.length < limit; i += 6) {
-      const batch = candidates.slice(i, i + 6);
-      const checked = await Promise.all(batch.map(async (item) => {
-        let hostedChapters = null;
-        let hasPages = true;
-        try {
-          const fp = new URLSearchParams();
-          fp.set('limit', '3');
-          fp.append('translatedLanguage[]', lang);
-          fp.set('includeExternalUrl', '0');
-          fp.append('contentRating[]', 'safe');
-          fp.append('contentRating[]', 'suggestive');
-          const feed = await fetchJson(`https://api.mangadex.org/manga/${encodeURIComponent(item.id)}/feed?${fp.toString()}`);
-          const rows = feed.data || [];
-          hostedChapters = Number(feed.total || rows.length || 0);
-          hasPages = hostedChapters > 0 && rows.some(c => Number(c?.attributes?.pages || 0) > 0);
-        } catch (_) {
-          hasPages = false;
-        }
-        return { item, hostedChapters, hasPages };
-      }));
-      for (const { item, hostedChapters, hasPages } of checked) {
-        if (!hasPages) continue;
-        mangas.push({
-          id: item.id,
-          title: pickBestTitle(item.attributes?.title, item.attributes?.altTitles),
-          author: extractAuthorName(item),
-          status: item.attributes?.status || '',
-          year: item.attributes?.year || null,
-          hostedChapters,
-          coverUrl: pickCoverUrl(item, '256'),
-          coverLargeUrl: pickCoverUrl(item, '512')
-        });
-        if (mangas.length >= limit) break;
-      }
-    }
+    const mangas = (json.data || []).map(item => ({
+      id: item.id,
+      title: pickBestTitle(item.attributes?.title, item.attributes?.altTitles),
+      author: extractAuthorName(item),
+      status: item.attributes?.status || '',
+      year: item.attributes?.year || null,
+      coverUrl: pickCoverUrl(item, '256'),
+      coverLargeUrl: pickCoverUrl(item, '512')
+    }));
 
     const payload = { ok: true, lang, q, fetchedAt: Date.now(), mangas };
     if (mdListCache.size > 60) mdListCache.delete(mdListCache.keys().next().value);
