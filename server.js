@@ -296,6 +296,24 @@ app.get('/api/mangadex/cover/:mangaId/:fileName', async (req, res) => {
   }
 });
 
+const STATIC_ASSETS = [
+  ['/lib/analytics.js', path.join(__dirname, 'lib', 'analytics.js'), 'application/javascript; charset=utf-8'],
+  ['/lib/driveParser.js', path.join(__dirname, 'lib', 'driveParser.js'), 'application/javascript; charset=utf-8'],
+  ['/lib/mangadexParser.js', path.join(__dirname, 'lib', 'mangadexParser.js'), 'application/javascript; charset=utf-8'],
+  ['/lib/default-drive-catalog.json', path.join(__dirname, 'lib', 'default-drive-catalog.json'), 'application/json; charset=utf-8'],
+  ['/sw.js', path.join(__dirname, 'sw.js'), 'application/javascript; charset=utf-8'],
+  ['/manifest.webmanifest', path.join(__dirname, 'manifest.webmanifest'), 'application/manifest+json; charset=utf-8'],
+  ['/icon-192.png', path.join(__dirname, 'icon-192.png'), 'image/png'],
+  ['/icon-512.png', path.join(__dirname, 'icon-512.png'), 'image/png']
+];
+
+for (const [routePath, filePath, contentType] of STATIC_ASSETS) {
+  app.get(routePath, (req, res) => {
+    res.setHeader('Content-Type', contentType);
+    res.sendFile(filePath);
+  });
+}
+
 app.use(express.static(__dirname, {
   setHeaders(res, filePath) {
     if (filePath.endsWith('.webmanifest')) {
