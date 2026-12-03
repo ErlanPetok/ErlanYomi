@@ -151,3 +151,21 @@ test('mangadexParser picks titles, covers, builds volumes, and resolves at-home 
     'https://cdn.example.org/data-saver/h1/p2.jpg'
   ]);
 });
+
+import apiHandler from '../api/index.js';
+
+test('restoreVercelApiUrl reconstructs rewritten /api/:path* paths and query params', () => {
+  assert.equal(
+    apiHandler.restoreVercelApiUrl('/api/index?__vpath=mangadex%2Flist&q=frieren&lang=en'),
+    '/api/mangadex/list?q=frieren&lang=en'
+  );
+  assert.equal(
+    apiHandler.restoreVercelApiUrl('/api/index?__vpath=mangadex&__vpath=cover&__vpath=id1&__vpath=pic.jpg'),
+    '/api/mangadex/cover/id1/pic.jpg'
+  );
+  assert.equal(
+    apiHandler.restoreVercelApiUrl('/api/drive-manga?folderId=abc'),
+    '/api/drive-manga?folderId=abc'
+  );
+});
+

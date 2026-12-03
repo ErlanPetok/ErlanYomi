@@ -1,18 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "npm run build",
-  "outputDirectory": ".",
+  "buildCommand": "node scripts/build-static.js",
+  "outputDirectory": "dist",
   "functions": {
-    "api/*.js": {
+    "api/index.js": {
       "maxDuration": 30,
       "includeFiles": "lib/**"
     }
   },
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/index.js"
+      "source": "/api/:path*",
+      "destination": "/api/index?__vpath=:path*"
     }
   ]
 }
