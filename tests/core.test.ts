@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import driveParser from '../lib/driveParser.js';
 import analytics from '../lib/analytics.js';
+import mangadexParser from '../lib/mangadexParser.js';
 
 test('extractDriveFolderId handles full URLs and bare IDs', () => {
   assert.equal(
@@ -118,4 +119,35 @@ test('detectWhiteMargins trims pure white border while preserving content', () =
   assert.equal(box.y, 15);
   assert.equal(box.w, 60);
   assert.equal(box.h, 70);
+});
+
+test('mangadexParser picks titles, covers, builds volumes, and resolves at-home URLs', () => {
+  assert.equal(mangadexParser.pickBestTitle({ 'ja-ro': 'Sousou no Frieren' }, [{ en: 'Frieren' }]), 'Sousou no Frieren');
+  assert.equal(mangadexParser.pickBestTitle({ en: 'Frieren' }, []), 'Frieren');
+  const cov = mangadexParser.pickCoverUrl({
+    id: 'm123',
+    relationships: [{ type: 'cover_art', attributes: { fileName: 'abc.jpg' } }]
+  }, '256');
+  assert.equal(cov, 'https://uploads.mangadex.org/covers/m123/abc.jpg.256.jpg');
+
+  const built = mangadexParser.buildMangaDexVolumes([
+    { id: 'c-ext', attributes: { volume: '1', chapter: '2', pages: 0, externalUrl: 'https://example.com' } },
+    { id: 'c1', attributes: { volume: '1', chapter: '1', title: 'Start', pages: 24 } },
+    { id: 'c1-better', attributes: { volume: '1', chapter: '1', title: 'Start HQ', pages: 26 } },
+    { id: 'c2', attributes: { volume: null, chapter: '1.5', title: 'Extra', pages: 12 } }
+  ]);
+  assert.equal(built.volumes.length, 1);
+  assert.equal(built.totalChapters, 2);
+  assert.equal(built.totalPages, 38);
+  assert.equal(built.volumes[0].chapters[0].mdChapterId, 'c1-better');
+  assert.equal(built.volumes[0].chapters[1].num, 1.5);
+
+  const urls = mangadexParser.buildAtHomePageUrls({
+    baseUrl: 'https://cdn.example.org/',
+    chapter: { hash: 'h1', dataSaver: ['p1.jpg', 'p2.jpg'], data: ['f1.png'] }
+  }, true);
+  assert.deepEqual(urls, [
+    'https://cdn.example.org/data-saver/h1/p1.jpg',
+    'https://cdn.example.org/data-saver/h1/p2.jpg'
+  ]);
 });

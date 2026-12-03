@@ -1,0 +1,36 @@
+name: Sync Default Drive Manga Catalog
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 */6 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  sync-drive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Refresh Google Drive catalog
+        run: node scripts/sync-drive-catalog.js
+
+      - name: Commit updated catalog if changed
+        run: |
+          if [ -n "$(git status --porcelain lib/default-drive-catalog.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add lib/default-drive-catalog.json
+            git commit -m "chore: sync default Google Drive manga catalog"
+            git push
+          else
+            echo "No new Drive chapters detected."
+          fi
