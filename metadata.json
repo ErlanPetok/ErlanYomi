@@ -1,0 +1,5 @@
+{
+  "name": "ErlanYomi",
+  "description": "A single-file manga reader and reading tracker with custom counters, bookmarks, and reading stats.",
+  "requestFramePermissions": []
+}

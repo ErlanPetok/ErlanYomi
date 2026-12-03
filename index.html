@@ -11,6 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ErlanYomi">
 <title>ErlanYomi</title>
+<script src="/lib/driveParser.js"></script>
+<script src="/lib/analytics.js"></script>
 <style>
   :root{
     --bg:#0e1015; --panel:#161a22; --panel2:#1d222c; --line:#2a3140;
@@ -667,6 +669,76 @@
   .st-list .st-card.read .st-info{opacity:.65}
 
   @media (hover:none) and (pointer:coarse){ .fs-zoombtn{display:none !important} }
+
+  /* ===== Library Search, Filters, Live Drive & Metadata ===== */
+  .lib-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .lib-search{flex:1;min-width:180px;background:var(--panel);border:1px solid var(--line);color:var(--txt);
+              border-radius:9px;padding:8px 12px;font:inherit;outline:none}
+  .lib-search:focus{border-color:var(--accent)}
+  .lib-select{background:var(--panel);border:1px solid var(--line);color:var(--txt);
+              border-radius:9px;padding:8px 10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+  .lib-shelves{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+  .shelf-chip{background:var(--panel);border:1px solid var(--line);color:var(--dim);
+              border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+  .shelf-chip:hover{color:var(--txt);border-color:var(--accent)}
+  .shelf-chip.on{background:color-mix(in srgb,var(--accent) 18%,var(--panel));border-color:var(--accent);color:var(--accent)}
+  .drive-live-banner{
+    display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,var(--panel)),var(--panel));
+    border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));
+    border-radius:14px;padding:12px 16px;margin-bottom:14px;
+  }
+  .drive-live-cover{width:48px;height:68px;border-radius:8px;object-fit:cover;background:var(--panel2);flex:0 0 auto;border:1px solid var(--line)}
+  .drive-live-info{flex:1;min-width:200px}
+  .drive-live-info .dl-title{font-weight:800;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .drive-live-info .dl-pill{font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--story) 18%,var(--panel2));color:var(--story);border:1px solid color-mix(in srgb,var(--story) 40%,transparent)}
+  .drive-live-info .dl-sub{font-size:12px;color:var(--dim);margin-top:3px}
+  .drive-live-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .manga-cover .badge.gdrive{background:rgba(16,135,117,.9)}
+  .manga-meta-row{display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-size:10px;color:var(--dim)}
+  .manga-tag{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:10px;color:var(--txt)}
+  .manga-rating{color:#fbbf24;font-weight:700}
+
+  /* ===== Stats: Streaks, Charts, Galleries ===== */
+  .streak-panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:16px}
+  .streak-top{display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+  .streak-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;flex:1;min-width:260px}
+  .streak-stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .streak-stat b{display:block;font-size:20px;font-weight:800;line-height:1.2}
+  .streak-stat span{font-size:11px;color:var(--dim)}
+  .goal-bar{height:6px;background:var(--bg);border-radius:4px;overflow:hidden;margin-top:6px;border:1px solid var(--line)}
+  .goal-bar>div{height:100%;background:var(--story)}
+  .day-strip{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:5px;margin-top:12px;align-items:end}
+  .day-col{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:9px;color:var(--dim)}
+  .day-bar-wrap{width:100%;height:38px;background:var(--panel2);border-radius:4px;display:flex;align-items:flex-end;overflow:hidden;border:1px solid var(--line)}
+  .day-bar{width:100%;background:var(--accent);min-height:2px;transition:height .2s}
+  .day-col.met .day-bar{background:var(--story)}
+  .chart-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+  .chart-head{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .chart-wrap{overflow-x:auto;padding-bottom:4px}
+  .chart-svg{display:block;min-width:100%;height:190px}
+  .chart-bar{cursor:pointer;transition:opacity .12s}
+  .chart-bar:hover{opacity:.82}
+  .gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:10px}
+  .gal-card{background:var(--panel);border:1px solid var(--line);border-radius:11px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer}
+  .gal-card:hover{border-color:var(--accent)}
+  .gal-card img{width:100%;aspect-ratio:3/4;object-fit:cover;background:var(--panel2);display:block}
+  .gal-card .gal-body{padding:7px 9px;font-size:11px;display:flex;flex-direction:column;gap:3px}
+  .gal-card .gal-meta{font-weight:700;display:flex;justify-content:space-between;gap:4px}
+  .gal-card .gal-note{color:var(--dim);font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* ===== Panel Cropper & Snapshot Modal ===== */
+  .crop-wrap{position:relative;max-height:56vh;overflow:auto;background:#090b0f;border:1px solid var(--line);border-radius:10px;display:flex;justify-content:center;align-items:flex-start;user-select:none;touch-action:none}
+  .crop-canvas-box{position:relative;display:inline-block}
+  .crop-canvas-box img{display:block;max-width:100%;max-height:54vh;pointer-events:none;user-select:none}
+  .crop-rect{position:absolute;border:2px solid var(--accent);background:rgba(124,156,255,.16);box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none}
+  .crop-preview-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .crop-thumb{width:84px;height:84px;object-fit:contain;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
+  .snap-item{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12px}
+  .modal textarea,.modal select{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:9px 11px;font:inherit;outline:none;width:100%;font-size:13px}
+  .rating-stars{display:flex;gap:6px}
+  .rating-stars button{background:var(--panel2);border:1px solid var(--line);color:var(--dim);border-radius:8px;padding:6px 10px;cursor:pointer;font-size:15px}
+  .rating-stars button.on{color:#fbbf24;border-color:#fbbf24}
 </style>
 </head>
 <body>
@@ -740,6 +812,13 @@
           <div class="sub">Copies into the browser. Works on mobile.</div>
         </div>
       </label>
+      <label>
+        <input type="radio" name="addmode" value="gdrive">
+        <div>
+          <div class="title">☁️ Link public Google Drive folder</div>
+          <div class="sub">Streams live from a shared Drive link — 0 bytes of browser storage.</div>
+        </div>
+      </label>
     </div>
     <div class="hint" style="margin:0;font-size:11px">Tip: name chapters like “Vol 1 Ch 3” (or use one folder per chapter) so volumes and chapters are detected. You can fix the numbers and names in the next step. <a href="#" data-open-help="library" style="color:var(--accent)">More help</a></div>
     <div class="actions">
@@ -788,6 +867,8 @@ const THEME_KEY = 'mangaCounter.theme';
 const DB_NAME = 'mangaCounterImages';
 const DB_STORE = 'files';
 const DEFAULT_STORAGE_CAP = 300 * 1024 * 1024;
+const DEFAULT_DRIVE_FOLDER_ID = '1NE-6_Rg2fJ-08grrhkMQzJIT_i0rVMN7';
+const SNAPSHOTS_KEY = 'erlanyomi.snapshots.v1';
 
 const THEMES = [
   { id:'dark',    label:'Dark',        swatch:'linear-gradient(135deg,#0e1015 50%,#7c9cff 50%)' },
@@ -797,6 +878,13 @@ const THEMES = [
   { id:'vintage', label:'Vintage',     swatch:'linear-gradient(135deg,#f5efe3 50%,#a0682c 50%)' },
 ];
 const KEY_POOL = 'qwertyuiopasdfghjklzxcvbnm';
+const SHELF_LABELS = {
+  reading: 'Reading',
+  completed: 'Completed',
+  plan: 'Plan to Read',
+  hold: 'On Hold',
+  rereading: 'Re-reading'
+};
 
 /* ===== Reader settings (persisted) ===== */
 const RS_KEY = 'mangaCounter.readerSettings.v1';
@@ -805,7 +893,7 @@ const RS_DEFAULTS = {
   layout:'single', offset:false, slide:false,
   scrollMode:'continuous', scrollSpeed:80, advanceSecs:8,
   progressPos:'bottom', preload:'some', hideTap:'single',
-  grey:false, dim:0, keepZoom:false
+  grey:false, dim:0, keepZoom:false, autoTrim:false
 };
 const RS_LIMITS = { stripMargin:[0,400], stripWidth:[300,2400], scrollSpeed:[10,600], advanceSecs:[1,120], dim:[0,80] };
 function sanitizeRS(s){
@@ -819,7 +907,7 @@ function sanitizeRS(s){
   if(!['left','top','bottom','right','off'].includes(o.progressPos)) o.progressPos = 'bottom';
   if(!['some','all'].includes(o.preload)) o.preload = 'some';
   if(!['single','double'].includes(o.hideTap)) o.hideTap = 'single';
-  o.strip = !!o.strip; o.offset = !!o.offset; o.slide = !!o.slide; o.grey = !!o.grey; o.keepZoom = !!o.keepZoom;
+  o.strip = !!o.strip; o.offset = !!o.offset; o.slide = !!o.slide; o.grey = !!o.grey; o.keepZoom = !!o.keepZoom; o.autoTrim = !!o.autoTrim;
   return o;
 }
 function loadRS(){
@@ -831,8 +919,6 @@ function loadRS(){
 }
 let rs = loadRS();
 function saveRS(){ try{ localStorage.setItem(RS_KEY, JSON.stringify(rs)); }catch(e){} }
-
-
 
 /* If the saved position (volume/chapter) does not exist in this manga, move it to the first real chapter.
    Fixes manga that start at Vol 1 Ch 1 when the uploaded files only contain e.g. Vol 9. */
@@ -847,8 +933,27 @@ function fixStartPosition(m){
   m.volume = v.num; m.chapter = c.num; m.page = 1;
   return true;
 }
+function normalizeMangaFields(m){
+  if(!m.readingDirection) m.readingDirection = 'rtl';
+  if(!m.pageTransition) m.pageTransition = 'none';
+  if(!m.fitMode) m.fitMode = 'page';
+  if(!m.readChapters) m.readChapters = {};
+  if(!Array.isArray(m.readingSessions)) m.readingSessions = [];
+  if(typeof m.favorite !== 'boolean') m.favorite = false;
+  if(!m.lastReadAt) m.lastReadAt = 0;
+  if(typeof m.author !== 'string') m.author = '';
+  if(!m.shelf) m.shelf = 'reading';
+  if(typeof m.rating !== 'number') m.rating = 0;
+  if(!Array.isArray(m.tags)) m.tags = [];
+  if(typeof m.notes !== 'string') m.notes = '';
+  if(!Array.isArray(m.snapshots)) m.snapshots = [];
+  if(m.driveFolderId === undefined) m.driveFolderId = null;
+  if(!m.driveSyncedAt) m.driveSyncedAt = 0;
+  if(typeof m.isDefaultDrive !== 'boolean') m.isDefaultDrive = false;
+  return m;
+}
 function emptyManga(title){
-  return {
+  return normalizeMangaFields({
     id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     title, created: Date.now(),
     sourceType: 'none',
@@ -860,7 +965,7 @@ function emptyManga(title){
     lastExport: 0,
     readingDirection: 'rtl',
     pageTransition: 'none', fitMode:'page', favorite:false, readChapters:{}, readingSessions:[], lastReadAt:0
-  };
+  });
 }
 function defaultLibrary(){
   /* No built-in manga or counters. Only data from very old versions is carried over. */
@@ -884,14 +989,14 @@ function defaultLibrary(){
         break;
       }
       if(v && Array.isArray(v.mangas) && v.mangas.length){
-        v.mangas.forEach(mm => {
-          if(!mm.readingDirection) mm.readingDirection = 'rtl';
-          if(!mm.pageTransition) mm.pageTransition = 'none';
-          if(!mm.fitMode) mm.fitMode='page'; if(!mm.readChapters) mm.readChapters={};
-          if(!Array.isArray(mm.readingSessions)) mm.readingSessions=[];
-          if(typeof mm.favorite!=='boolean') mm.favorite=false; if(!mm.lastReadAt) mm.lastReadAt=0;
-        });
-        return v;
+        v.mangas.forEach(normalizeMangaFields);
+        return {
+          dailyActivity: {},
+          goals: { pagesPerDay: 20, minsPerDay: 15 },
+          backupIntervalDays: 3,
+          defaultDriveMode: 'preview',
+          ...v
+        };
       }
     }
   }catch(e){ console.warn('migrate failed', e); }
@@ -900,7 +1005,11 @@ function defaultLibrary(){
     currentMangaId: m ? m.id : null,
     storageCap: DEFAULT_STORAGE_CAP,
     view: 'library',
-    activeCounterTab: 'characters'
+    activeCounterTab: 'characters',
+    dailyActivity: {},
+    goals: { pagesPerDay: 20, minsPerDay: 15 },
+    backupIntervalDays: 3,
+    defaultDriveMode: 'preview'
   };
 }
 let state = load();
@@ -917,11 +1026,15 @@ let readerUI = {
 };
 
 const pageCache = new Map();
+const trimmedPageCache = new Map();
 const MAX_PAGE_CACHE = 8;
 const dirHandleCache = new Map();
 let currentDisplayImg = null;
 let currentPageLoadToken = 0;
 let lastSwipeTime = 0;
+let libraryUI = { query:'', shelf:'all', tag:'all', sortBy:'lastRead' };
+let statsUI = { chartMetric:'counts', chartGroup:'volume', chartCid:'all', galleryCid:'all' };
+let defaultDriveCache = { loading:false, error:null, manifest:null };
 
 function load(){
   try{
@@ -929,15 +1042,11 @@ function load(){
     if(raw){
       const s = JSON.parse(raw);
       if(s && Array.isArray(s.mangas)){
-        s.mangas.forEach(m => {
-          if(!m.readingDirection) m.readingDirection = 'rtl';
-          if(!m.pageTransition) m.pageTransition = 'none';
-          if(!m.fitMode) m.fitMode = 'page';
-          if(!m.readChapters) m.readChapters = {};
-          if(!Array.isArray(m.readingSessions)) m.readingSessions = [];
-          if(typeof m.favorite !== 'boolean') m.favorite = false;
-          if(!m.lastReadAt) m.lastReadAt = 0;
-        });
+        s.mangas.forEach(normalizeMangaFields);
+        if(!s.dailyActivity || typeof s.dailyActivity !== 'object') s.dailyActivity = {};
+        if(!s.goals || typeof s.goals !== 'object') s.goals = { pagesPerDay: 20, minsPerDay: 15 };
+        if(typeof s.backupIntervalDays !== 'number') s.backupIntervalDays = 3;
+        if(!s.defaultDriveMode) s.defaultDriveMode = 'preview';
         return s;
       }
     }
@@ -1271,49 +1380,273 @@ function renderSubbar(){
   }
 }
 
+/* ===== In-app Dialogs, Daily Activity & Google Drive Live Service ===== */
+function uiModalDialog({ title, message, inputValue, placeholder, okLabel = 'OK', cancelLabel = 'Cancel', danger = false, showCancel = true }){
+  return new Promise(resolve => {
+    const o = makeOverlay('uiDialogModal', 'min(420px,94vw)');
+    const box = o.querySelector('.modal');
+    const isPrompt = inputValue !== undefined;
+    box.innerHTML = `<h3>${esc(title)}</h3>
+      ${message ? `<div style="font-size:13px;line-height:1.5;color:var(--txt)">${esc(message)}</div>` : ''}
+      ${isPrompt ? `<input type="text" id="uiDialogInput" value="${esc(inputValue)}" placeholder="${esc(placeholder || '')}">` : ''}
+      <div class="actions">
+        ${showCancel ? `<button class="btn" data-dlg-cancel>${esc(cancelLabel)}</button>` : ''}
+        <button class="btn ${danger ? 'danger' : 'primary'}" data-dlg-ok>${esc(okLabel)}</button>
+      </div>`;
+    const inp = box.querySelector('#uiDialogInput');
+    const finish = val => { o.remove(); resolve(val); };
+    box.addEventListener('click', e => {
+      if(e.target.closest('[data-dlg-cancel]')) finish(isPrompt ? null : false);
+      else if(e.target.closest('[data-dlg-ok]')) finish(isPrompt ? inp.value : true);
+    });
+    o.addEventListener('click', e => { if(e.target === o) finish(isPrompt ? null : false); });
+    if(inp){
+      inp.focus();
+      inp.select();
+      inp.addEventListener('keydown', e => {
+        if(e.key === 'Enter'){ e.preventDefault(); finish(inp.value); }
+        if(e.key === 'Escape'){ e.preventDefault(); finish(null); }
+      });
+    }
+  });
+}
+function uiAlert(message, title = 'Notice'){
+  return uiModalDialog({ title, message, okLabel: 'OK', showCancel: false });
+}
+function uiConfirm(message, title = 'Confirm', danger = false){
+  return uiModalDialog({ title, message, okLabel: danger ? 'Confirm' : 'Yes', danger, showCancel: true });
+}
+function uiPrompt(message, defaultVal = '', title = 'Enter value', placeholder = ''){
+  return uiModalDialog({ title, message, inputValue: defaultVal, placeholder, okLabel: 'Save', showCancel: true });
+}
+
+function recordDailyActivity({ pages = 0, timeMs = 0, counts = 0 }){
+  if(!state.dailyActivity || typeof state.dailyActivity !== 'object') state.dailyActivity = {};
+  const k = ErlanAnalytics.dateKeyFromMs(Date.now());
+  const cur = state.dailyActivity[k] || { pages: 0, timeMs: 0, counts: 0 };
+  cur.pages += pages;
+  cur.timeMs += timeMs;
+  cur.counts += counts;
+  state.dailyActivity[k] = cur;
+}
+
+function driveImageUrl(key){
+  const id = String(key || '').replace(/^gdrive:/, '');
+  return `/api/drive-image/${encodeURIComponent(id)}`;
+}
+
+async function fetchDriveMangaManifest(folderId = DEFAULT_DRIVE_FOLDER_ID, refresh = false){
+  const url = `/api/drive-manga?folderId=${encodeURIComponent(folderId)}${refresh ? '&refresh=1' : ''}`;
+  const res = await fetch(url);
+  const data = await res.json();
+  if(!res.ok || !data.ok) throw new Error(data.error || 'Could not load Google Drive folder');
+  return data;
+}
+
+function findDefaultDriveManga(){
+  return state.mangas.find(m => m.isDefaultDrive || (m.sourceType === 'gdrive' && m.driveFolderId === DEFAULT_DRIVE_FOLDER_ID)) || null;
+}
+
+function mergeDriveVolumesIntoManga(manga, series){
+  manga.volumes = (series.volumes || []).map(v => ({
+    num: v.num,
+    chapters: (v.chapters || []).map(c => ({
+      num: c.num,
+      name: c.name || null,
+      pageCount: c.pageCount || (c.keys ? c.keys.length : 0),
+      keys: (c.keys || []).slice()
+    }))
+  }));
+  if(!manga.coverKey || String(manga.coverKey).startsWith('gdrive:')){
+    manga.coverKey = manga.coverKey || series.coverKey || null;
+  }
+  manga.driveSyncedAt = Date.now();
+  fixStartPosition(manga);
+}
+
+async function ensureDefaultDriveManifest(forceRefresh = false){
+  if(defaultDriveCache.loading) return defaultDriveCache.manifest;
+  if(!forceRefresh && defaultDriveCache.manifest) return defaultDriveCache.manifest;
+  defaultDriveCache.loading = true;
+  defaultDriveCache.error = null;
+  try{
+    const data = await fetchDriveMangaManifest(DEFAULT_DRIVE_FOLDER_ID, forceRefresh);
+    defaultDriveCache.manifest = data;
+    return data;
+  }catch(e){
+    defaultDriveCache.error = e.message || 'Unavailable';
+    return null;
+  }finally{
+    defaultDriveCache.loading = false;
+  }
+}
+
+async function enableOrOpenDefaultDrive(openReaderNow = false, forceRefresh = false){
+  showToastText('☁️ Loading Google Drive manga…');
+  const data = await ensureDefaultDriveManifest(forceRefresh);
+  if(!data || !data.mangas || !data.mangas.length){
+    await uiAlert(defaultDriveCache.error || 'Could not load the default Google Drive folder.');
+    return;
+  }
+  const series = data.mangas[0];
+  let m = findDefaultDriveManga();
+  if(!m){
+    m = emptyManga(series.title || 'Kimi ga shinu made koi wo shitai');
+    m.sourceType = 'gdrive';
+    m.isDefaultDrive = true;
+    m.driveFolderId = DEFAULT_DRIVE_FOLDER_ID;
+    m.folderName = series.title;
+    m.coverKey = series.coverKey || null;
+    mergeDriveVolumesIntoManga(m, series);
+    state.mangas.unshift(m);
+  } else {
+    mergeDriveVolumesIntoManga(m, series);
+  }
+  state.defaultDriveMode = 'added';
+  state.currentMangaId = m.id;
+  save();
+  if(openReaderNow) openManga(m.id);
+  else {
+    renderLibrary();
+    showToastText(forceRefresh ? '🔄 Synced latest chapters from Drive' : '☁️ Default Google Drive manga enabled');
+  }
+}
+
+function toggleDefaultDriveVisibility(){
+  const existing = findDefaultDriveManga();
+  if(existing){
+    const hasUserData = existing.events.length > 0 || existing.bookmarks.length > 0 || (existing.snapshots && existing.snapshots.length > 0);
+    if(!hasUserData){
+      state.mangas = state.mangas.filter(x => x.id !== existing.id);
+      if(state.currentMangaId === existing.id) state.currentMangaId = state.mangas[0]?.id || null;
+    }
+    state.defaultDriveMode = 'hidden';
+    save();
+    renderLibrary();
+    showToastText('Default Drive manga hidden (bring back anytime via ☁️ Default Manga)');
+    return;
+  }
+  if(state.defaultDriveMode === 'hidden'){
+    state.defaultDriveMode = 'preview';
+    save();
+    renderLibrary();
+  } else {
+    enableOrOpenDefaultDrive(false, false);
+  }
+}
+
+async function syncDriveManga(id){
+  const m = state.mangas.find(x => x.id === id);
+  if(!m || m.sourceType !== 'gdrive') return;
+  showToastText('🔄 Checking Drive for new chapters…');
+  try{
+    const targetFolder = m.driveFolderId || DEFAULT_DRIVE_FOLDER_ID;
+    const data = await fetchDriveMangaManifest(targetFolder, true);
+    const match = (data.mangas || []).find(s => s.folderId === m.driveFolderId || s.title === m.title) || data.mangas?.[0];
+    if(!match) throw new Error('Folder returned no chapters');
+    const prevCh = m.volumes.reduce((s, v) => s + v.chapters.length, 0);
+    mergeDriveVolumesIntoManga(m, match);
+    const nextCh = m.volumes.reduce((s, v) => s + v.chapters.length, 0);
+    save();
+    renderMain();
+    showToastText(nextCh > prevCh ? `✨ Found ${nextCh - prevCh} new chapter(s)!` : `🔄 Synced (${nextCh} chapters up to date)`);
+  }catch(e){
+    showToastText('⚠ Sync failed: ' + esc(e.message || 'error'));
+  }
+}
+
 /* Library */
 async function renderLibrary(){
   const est = await storageEstimate();
   const uploadedCount = state.mangas.filter(m => m.sourceType === 'uploaded').length;
-  const cards = state.mangas.filter(m => !libraryHideRead || !m.volumes.length || progressPct(m) < 100).map(m => {
+  const visibleMangas = state.mangas.filter(m => !(state.defaultDriveMode === 'hidden' && m.isDefaultDrive));
+  const filteredMangas = ErlanAnalytics.filterAndSortLibrary(visibleMangas, {
+    query: libraryUI.query,
+    shelf: libraryUI.shelf,
+    tag: libraryUI.tag,
+    sortBy: libraryUI.sortBy,
+    hideCompleted: libraryHideRead
+  });
+  const allTags = [...new Set(visibleMangas.flatMap(m => Array.isArray(m.tags) ? m.tags : []))].sort();
+  const defInLib = findDefaultDriveManga();
+  const showFeaturedBanner = state.defaultDriveMode !== 'hidden' && !defInLib;
+  if(showFeaturedBanner && !defaultDriveCache.manifest && !defaultDriveCache.loading && !defaultDriveCache.error){
+    ensureDefaultDriveManifest(false).then(data => {
+      if(data && state.view === 'library') renderLibrary();
+    });
+  }
+
+  const cards = filteredMangas.map(m => {
     const sub = `${m.events.length} counts · Vol ${m.volume} · Ch ${m.chapter} · p. ${m.page}`;
     const pct = progressPct(m);
     const lastRead = m.lastReadAt ? relTime(m.lastReadAt) : 'Not read yet';
-    const badge = m.sourceType === 'folder'
-      ? '<span class="badge linked">🔗 folder</span>'
-      : (m.sourceType === 'uploaded'
-          ? '<span class="badge uploaded">📦 uploaded</span>'
-          : '<span class="badge missing">⚠ no files</span>');
+    const badge = m.sourceType === 'gdrive'
+      ? '<span class="badge gdrive">☁️ Drive · 0B</span>'
+      : (m.sourceType === 'folder'
+          ? '<span class="badge linked">🔗 folder</span>'
+          : (m.sourceType === 'uploaded'
+              ? '<span class="badge uploaded">📦 uploaded</span>'
+              : '<span class="badge missing">⚠ no files</span>'));
     const coverHTML = m.coverKey
       ? `<img src="" data-cover="${esc(m.coverKey)}" data-mid="${m.id}" alt="">`
       : `<div class="nofile">${m.sourceType === 'none'
           ? '⚠ No images linked'
           : 'No cover'}</div>`;
+    const metaTags = [];
+    if(m.author) metaTags.push(`<span>${esc(m.author)}</span>`);
+    if(m.rating > 0) metaTags.push(`<span class="manga-rating">${'★'.repeat(m.rating)}</span>`);
+    if(m.shelf && m.shelf !== 'reading') metaTags.push(`<span class="manga-tag">${esc(SHELF_LABELS[m.shelf] || m.shelf)}</span>`);
+    (m.tags || []).slice(0, 2).forEach(t => metaTags.push(`<span class="manga-tag">#${esc(t)}</span>`));
     return `<div class="manga-card" data-id="${m.id}">
       <div class="manga-cover">${coverHTML}${badge}</div>
       <div class="manga-body">
         <div class="manga-title" title="${esc(m.title)}">${esc(m.title)}</div>
+        ${metaTags.length ? `<div class="manga-meta-row">${metaTags.join('')}</div>` : ''}
         <div class="manga-sub">${esc(sub)}</div>
         <div class="manga-subline"><span>${esc(lastRead)}${mangaReadMs(m)>0?' · ⏱ '+fmtDur(mangaReadMs(m)):''}</span><span>${pct}% <span class="progress-ring" data-pct="${pct}" style="--pct:${pct}%"></span></span></div><div class="manga-progress"><div style="width:${pct}%"></div></div>
       </div>
       <div class="manga-actions">
         <button data-act="openManga" data-id="${m.id}">Continue</button>
         <button class="secondary" data-act="structure" data-id="${m.id}" title="See volumes and chapters">Structure</button>
-        <button class="secondary" data-act="favoriteManga" data-id="${m.id}" title="Favorite" aria-label="Favorite">${m.favorite ? "★" : "☆"}</button>
-        <button class="secondary" data-act="renameManga" data-id="${m.id}">Rename</button>
-        <button class="secondary" data-act="deleteManga" data-id="${m.id}" style="color:var(--danger)">Delete</button>
+        <button class="secondary" data-act="editManga" data-id="${m.id}" title="Edit title, metadata, tags, cover">Edit</button>
+        ${m.sourceType === 'gdrive'
+          ? `<button class="secondary" data-act="syncDrive" data-id="${m.id}" title="Check Drive for new chapters">🔄 Sync</button>`
+          : `<button class="secondary" data-act="favoriteManga" data-id="${m.id}" title="Favorite" aria-label="Favorite">${m.favorite ? "★" : "☆"}</button>`}
+        <button class="secondary" data-act="deleteManga" data-id="${m.id}" style="color:var(--danger)">${m.isDefaultDrive ? 'Hide' : 'Delete'}</button>
       </div>
     </div>`;
   }).join('');
-  const favs = state.mangas.filter(m => m.favorite);
+
+  const favs = visibleMangas.filter(m => m.favorite);
   const favBar = favs.length ? `<div class="lib-favbar"><b>★ Favorites</b>${favs.map(m=>`<button data-act="openManga" data-id="${m.id}">${esc(m.title)}</button>`).join('')}</div>` : '';
+
+  const previewSeries = defaultDriveCache.manifest?.mangas?.[0];
+  const liveBanner = showFeaturedBanner ? `
+    <div class="drive-live-banner">
+      ${previewSeries?.coverKey ? `<img class="drive-live-cover" src="${driveImageUrl(previewSeries.coverKey)}" alt="">` : '<div class="drive-live-cover" style="display:grid;place-items:center;font-size:20px">☁️</div>'}
+      <div class="drive-live-info">
+        <div class="dl-title">${esc(previewSeries ? previewSeries.title : 'Default Live Manga (Google Drive)')} <span class="dl-pill">☁️ Live Service · 0 B local storage</span></div>
+        <div class="dl-sub">${previewSeries ? `${previewSeries.volumes.length} volumes · ${previewSeries.volumes.reduce((s,v)=>s+v.chapters.length,0)} chapters · ${previewSeries.totalPages} pages streamed from Google Drive` : (defaultDriveCache.error ? 'Could not reach Google Drive (' + esc(defaultDriveCache.error) + ')' : 'Ready to stream directly from the shared Google Drive folder without using your browser storage.')}</div>
+      </div>
+      <div class="drive-live-actions">
+        <button class="btn primary" data-act="readDefaultDrive">▶ Read now</button>
+        <button class="btn" data-act="enableDefaultDrive">+ Add to library</button>
+        <button class="btn" data-act="toggleDefaultDrive" title="Hide default manga banner">Hide</button>
+      </div>
+    </div>` : '';
+
+  const shelfChips = [['all','All'],['reading','Reading'],['completed','Completed'],['plan','Plan to Read'],['hold','On Hold'],['rereading','Re-reading']]
+    .map(([k, lbl]) => `<button class="shelf-chip${libraryUI.shelf === k ? ' on' : ''}" data-shelf="${k}">${lbl}</button>`).join('');
+
   document.getElementById('main').innerHTML = `
     <div class="lib-head">
       <div class="lib-title-wrap">
         <h2>Library</h2>
         <a class="mangadex-helper" href="https://manga.danbulant.eu" target="_blank" rel="noopener noreferrer">Download manga from MangaDex →</a>
       </div>
-      <button class="btn" data-act="toggleHideRead">${libraryHideRead ? 'Show read' : 'Hide completed'}</button>
+      <button class="btn${state.defaultDriveMode !== 'hidden' ? ' primary' : ''}" id="defaultDriveBtn" data-act="toggleDefaultDrive" title="Show, hide, or enable the default Google Drive manga">${defInLib && state.defaultDriveMode !== 'hidden' ? '☁️ Default Manga: On' : (state.defaultDriveMode === 'hidden' ? '☁️ Show Default Manga' : '☁️ Default Manga')}</button>
+      <button class="btn" data-act="importSave">📥 Import backup</button>
+      <button class="btn" data-act="toggleHideRead">${libraryHideRead ? 'Show completed' : 'Hide completed'}</button>
       <span class="grow"></span>
       <div class="storage-meter">
         <div>Storage: <b>${fmtBytes(est.used)}</b> / ${est.quota ? fmtBytes(est.quota) : '–'}
@@ -1321,23 +1654,58 @@ async function renderLibrary(){
         <div class="bar"><div style="width:${est.quota ? Math.min(100, (est.used/est.quota)*100) : 0}%"></div></div>
       </div>
     </div>
+    ${liveBanner}
     ${favBar}
+    <div class="lib-toolbar">
+      <input class="lib-search" id="libSearch" type="search" placeholder="Search title, author, tags…" value="${esc(libraryUI.query)}">
+      ${allTags.length ? `<select class="lib-select" id="libTagFilter" aria-label="Filter by tag">
+        <option value="all"${libraryUI.tag==='all'?' selected':''}>All tags</option>
+        ${allTags.map(t => `<option value="${esc(t)}"${libraryUI.tag===t?' selected':''}>#${esc(t)}</option>`).join('')}
+      </select>` : ''}
+      <select class="lib-select" id="libSort" aria-label="Sort library">
+        <option value="lastRead"${libraryUI.sortBy==='lastRead'?' selected':''}>Sort: Last Read</option>
+        <option value="title"${libraryUI.sortBy==='title'?' selected':''}>Sort: Title A–Z</option>
+        <option value="progress"${libraryUI.sortBy==='progress'?' selected':''}>Sort: Progress %</option>
+        <option value="time"${libraryUI.sortBy==='time'?' selected':''}>Sort: Reading Time</option>
+        <option value="counts"${libraryUI.sortBy==='counts'?' selected':''}>Sort: Most Counts</option>
+        <option value="created"${libraryUI.sortBy==='created'?' selected':''}>Sort: Date Added</option>
+      </select>
+    </div>
+    <div class="lib-shelves">${shelfChips}</div>
     <div class="lib-grid">
       ${cards}
       <button class="add-manga" data-act="addManga">
         <span class="plus">＋</span>
         <span>Add manga</span>
-        <span style="font-size:11px; color:var(--dim)">link a folder or upload</span>
+        <span style="font-size:11px; color:var(--dim)">folder, CBZ, images, or Drive</span>
       </button>
     </div>
-    <p class="hint">Tap a card to read full-screen. The 📑 Vol / Ch button in the reader jumps between volumes and chapters; ⚙ opens reader settings. New here? Tap <b>?</b> at the top for the guide.</p>
+    <p class="hint">Tap a card to read full-screen. The 📑 Vol / Ch button in the reader jumps between volumes and chapters; ⚙ opens reader settings; ✂ crops a panel or adds a quick note. New here? Tap <b>?</b> at the top for the guide.</p>
   `;
+  const searchEl = document.getElementById('libSearch');
+  if(searchEl){
+    searchEl.addEventListener('input', () => {
+      const pos = searchEl.selectionStart;
+      libraryUI.query = searchEl.value;
+      renderLibrary().then(() => {
+        const el = document.getElementById('libSearch');
+        if(el){ el.focus(); try{ el.setSelectionRange(pos, pos); }catch(_){} }
+      });
+    });
+  }
+  document.getElementById('libSort')?.addEventListener('change', e => { libraryUI.sortBy = e.target.value; renderLibrary(); });
+  document.getElementById('libTagFilter')?.addEventListener('change', e => { libraryUI.tag = e.target.value; renderLibrary(); });
+  document.querySelectorAll('.shelf-chip[data-shelf]').forEach(btn => {
+    btn.addEventListener('click', () => { libraryUI.shelf = btn.dataset.shelf; renderLibrary(); });
+  });
   document.querySelectorAll('img[data-cover]').forEach(async img => {
     try{
       const key = img.dataset.cover;
       const m = state.mangas.find(x => x.id === img.dataset.mid);
       if(!m) return;
-      if(m.sourceType === 'uploaded'){
+      if(m.sourceType === 'gdrive' || String(key).startsWith('gdrive:')){
+        img.src = driveImageUrl(key);
+      } else if(m.sourceType === 'uploaded'){
         const blob = await idbGet(key);
         if(blob) img.src = URL.createObjectURL(blob);
       } else if(m.sourceType === 'folder'){
@@ -1502,6 +1870,15 @@ function renderCounter(){
 }
 
 /* Stats */
+function jumpToLoc(v, ch, p){
+  const m = currentManga();
+  if(!m) return;
+  m.volume = Number(v) || 1;
+  m.chapter = Number(ch) || 1;
+  m.page = Number(p) || 1;
+  save();
+  openManga(m.id);
+}
 function volSummaryHTML(m, v){
   const evs = m.events.filter(e => e.v === v);
   if(!evs.length) return `<div class="vol-summary"><h4>Volume ${v}${volReadMs(m,v)>0?` <small class="dim">· ⏱ ${fmtDur(volReadMs(m,v))}</small>`:''}</h4>
@@ -1520,23 +1897,24 @@ function volSummaryHTML(m, v){
   for(const e of evs){ if(!firstSeen[e.cid] || e.t < firstSeen[e.cid].t) firstSeen[e.cid] = e; }
   const firsts = Object.entries(firstSeen).map(([cid, e]) => {
     const counter = m.counters.find(x => x.id === cid);
-    return { name: counter ? counter.name : '?', p: e.p, ch: e.ch || 1, cover: !!e.c };
+    return { name: counter ? counter.name : '?', v: e.v, p: e.p, ch: e.ch || 1, cover: !!e.c };
   }).sort((a, b) => a.p - b.p);
   const lastSeen = {};
   for(const e of evs){ if(!lastSeen[e.cid] || e.t > lastSeen[e.cid].t) lastSeen[e.cid] = e; }
   const lasts = Object.entries(lastSeen).map(([cid, e]) => {
     const counter = m.counters.find(x => x.id === cid);
-    return { name: counter ? counter.name : '?', p: e.p, ch: e.ch || 1 };
+    return { name: counter ? counter.name : '?', v: e.v, p: e.p, ch: e.ch || 1 };
   }).sort((a, b) => a.p - b.p);
   const notes = evs.filter(e => e.n).map(e => {
     const counter = m.counters.find(x => x.id === e.cid);
-    return { name: counter ? counter.name : '?', p: e.p, ch: e.ch || 1, n: e.n };
+    return { name: counter ? counter.name : '?', v: e.v, p: e.p, ch: e.ch || 1, n: e.n };
   }).sort((a, b) => a.p - b.p);
   const pages = evs.map(e => e.p);
   const pageRange = pages.length ? `${Math.min(...pages)}–${Math.max(...pages)}` : '–';
   const chapters = new Set(evs.map(e => e.ch || 1));
+  const jbtn = (vv, cc, pp) => `<button class="icon" style="padding:1px 6px;font-size:11px;margin-left:4px" data-act="jumpLoc" data-v="${vv}" data-ch="${cc}" data-p="${pp}" title="Open in reader">↪</button>`;
   return `<div class="vol-summary">
-    <h4>Volume ${v} — summary</h4>
+    <h4>Volume ${v} — summary${volReadMs(m,v)>0?` <small class="dim">· ⏱ ${fmtDur(volReadMs(m,v))}</small>`:''}</h4>
     <div class="vs-grid">
       <div class="vs-block"><div class="vs-title">Overview</div>
         <div><b>${evs.length}</b> counts · <b>${new Set(pages).size}</b> pages</div>
@@ -1548,13 +1926,13 @@ function volSummaryHTML(m, v){
         ).join('')}</ul></div>
       <div class="vs-block"><div class="vs-title">First appearances</div>
         <ul>${firsts.map(f =>
-          `<li><b>${esc(f.name)}</b> — Ch ${f.ch} · p. ${f.p}${f.cover?' <span class="chip cover">cover</span>':''}</li>`
+          `<li><b>${esc(f.name)}</b> — Ch ${f.ch} · p. ${f.p}${f.cover?' <span class="chip cover">cover</span>':''}${jbtn(f.v, f.ch, f.p)}</li>`
         ).join('')}</ul></div>
       <div class="vs-block"><div class="vs-title">Last seen</div>
-        <ul>${lasts.map(l => `<li><b>${esc(l.name)}</b> — Ch ${l.ch} · p. ${l.p}</li>`).join('')}</ul></div>
+        <ul>${lasts.map(l => `<li><b>${esc(l.name)}</b> — Ch ${l.ch} · p. ${l.p}${jbtn(l.v, l.ch, l.p)}</li>`).join('')}</ul></div>
       <div class="vs-block" style="grid-column:1 / -1"><div class="vs-title">Notes</div>
         <ul>${notes.length ? notes.map(n =>
-          `<li><b>${esc(n.name)}</b> · Ch ${n.ch} p. ${n.p} — ${esc(n.n)}</li>`
+          `<li><b>${esc(n.name)}</b> · Ch ${n.ch} p. ${n.p} — ${esc(n.n)}${jbtn(n.v, n.ch, n.p)}</li>`
         ).join('') : '<li class="dim">None</li>'}</ul></div>
     </div></div>`;
 }
@@ -1589,10 +1967,16 @@ function recordReadingPage(v, ch, p){
   const s=ensureSession(m); if(!s) return;
   const vv=v ?? m.volume, cc=ch ?? m.chapter, pp=p ?? m.page;
   const now=Date.now();
-  if(s.lastTickAt && s.lastChapterKey && s.chapterStats?.[s.lastChapterKey]){ const dt=Math.min(60000,Math.max(0,now-s.lastTickAt)); s.chapterStats[s.lastChapterKey].timeMs=(s.chapterStats[s.lastChapterKey].timeMs||0)+dt; addReadTime(m,s.lastChapterKey,dt); }
+  if(s.lastTickAt && s.lastChapterKey && s.chapterStats?.[s.lastChapterKey]){
+    const dt=Math.min(60000,Math.max(0,now-s.lastTickAt));
+    s.chapterStats[s.lastChapterKey].timeMs=(s.chapterStats[s.lastChapterKey].timeMs||0)+dt;
+    addReadTime(m,s.lastChapterKey,dt);
+    if(dt>0) recordDailyActivity({ timeMs: dt });
+  }
   s.lastTickAt=now; s.lastChapterKey=`${vv}:${cc}`;
   s.to={v:vv,ch:cc,p:pp}; m.lastReadAt=now;
-  const id=`${vv}:${cc}:${pp}`; if(!s.pages.includes(id)) s.pages.push(id);
+  const id=`${vv}:${cc}:${pp}`;
+  if(!s.pages.includes(id)){ s.pages.push(id); recordDailyActivity({ pages: 1 }); }
   const ck=`${vv}:${cc}`; if(!s.chapters.includes(ck)) s.chapters.push(ck);
   if(!s.chapterStats) s.chapterStats={}; if(!s.chapterStats[ck]) s.chapterStats[ck]={v:vv,ch:cc,pages:[],timeMs:0};
   if(!s.chapterStats[ck].pages.includes(pp)) s.chapterStats[ck].pages.push(pp);
@@ -1605,7 +1989,7 @@ function recordReadingPage(v, ch, p){
 function finishSession(){
   if(!activeReadSession) return;
   const s=activeReadSession, m=state.mangas.find(x=>x.id===s.mid);
-  if(m){ s.endedAt=Date.now(); s.durationMs=Math.max(0,s.endedAt-s.startedAt); s.uniquePages=(s.pages||[]).length; if(s.lastTickAt && s.lastChapterKey && s.chapterStats?.[s.lastChapterKey]){ const dt=Math.min(60000,Math.max(0,Date.now()-s.lastTickAt)); s.chapterStats[s.lastChapterKey].timeMs=(s.chapterStats[s.lastChapterKey].timeMs||0)+dt; addReadTime(m,s.lastChapterKey,dt); } s.chapterBreakdown=Object.values(s.chapterStats||{}).map(x=>({v:x.v,ch:x.ch,uniquePages:(x.pages||[]).length,timeMs:x.timeMs||0})); s.pages=undefined; s.chapterStats=undefined; delete m.activeReadingSession; resumePromptShownIds.delete(m.id); m.readingSessions.unshift(s); m.readingSessions=m.readingSessions.slice(0,30); save(); }
+  if(m){ s.endedAt=Date.now(); s.durationMs=Math.max(0,s.endedAt-s.startedAt); s.uniquePages=(s.pages||[]).length; if(s.lastTickAt && s.lastChapterKey && s.chapterStats?.[s.lastChapterKey]){ const dt=Math.min(60000,Math.max(0,Date.now()-s.lastTickAt)); s.chapterStats[s.lastChapterKey].timeMs=(s.chapterStats[s.lastChapterKey].timeMs||0)+dt; addReadTime(m,s.lastChapterKey,dt); if(dt>0) recordDailyActivity({ timeMs: dt }); } s.chapterBreakdown=Object.values(s.chapterStats||{}).map(x=>({v:x.v,ch:x.ch,uniquePages:(x.pages||[]).length,timeMs:x.timeMs||0})); s.pages=undefined; s.chapterStats=undefined; delete m.activeReadingSession; resumePromptShownIds.delete(m.id); m.readingSessions.unshift(s); m.readingSessions=m.readingSessions.slice(0,30); save(); }
   activeReadSession=null;
 }
 function renderReaderPinned(){
@@ -1744,7 +2128,7 @@ function openStructure(id){
         const t=chReadMs(m,v.num,c.num), cn=cmap[k]||0;
         const meta2=[prefs.pages&&c.pageCount?`${c.pageCount}p`:'',prefs.time&&t>0?`⏱ ${fmtDur(t)}`:'',prefs.counts&&cn>0?`🔢 ${cn}`:''].filter(Boolean).join(' · ');
         const img=showThumb?`<div class="st-img"><img ${urls[k]?`src="${urls[k]}"`:''} data-v="${v.num}" data-c="${c.num}" alt=""><span class="st-badge">${cur?'<i>▶ NOW</i>':''}${rd?'<i>✓</i>':''}</span></div>`:'';
-        return `<div class="st-card${cur?' cur':''}${rd?' read':''}" data-st-open data-v="${v.num}" data-c="${c.num}">${img}<div class="st-info"><b>Ch ${c.num}</b>${c.name?' · '+esc(c.name):''}${!showThumb&&cur?' <i>▶ now</i>':''}${meta2?`<div class="st-meta">${meta2}</div>`:''}</div><button class="st-readbtn" data-st-read data-v="${v.num}" data-c="${c.num}">${rd?'✓ Read':'Mark read'}</button></div>`;
+        return `<div class="st-card${cur?' cur':''}${rd?' read':''}" data-st-open data-v="${v.num}" data-c="${c.num}">${img}<div class="st-info"><b>Ch ${c.num}</b>${c.name?' · '+esc(c.name):''}${!showThumb&&cur?' <i>▶ now</i>':''}${meta2?`<div class="st-meta">${meta2}</div>`:''}</div><div style="display:flex;gap:4px;padding:0 6px 6px"><button class="st-readbtn" style="margin:0;flex:1" data-st-read data-v="${v.num}" data-c="${c.num}">${rd?'✓ Read':'Mark read'}</button>${c.keys?.[0]?`<button class="st-readbtn" style="margin:0;flex:0 0 auto" data-st-cover data-v="${v.num}" data-c="${c.num}" title="Use page 1 as manga cover">🖼</button>`:''}</div></div>`;
       }).join(''):'';
       return `<div class="st-vol"><button class="st-vtoggle" data-st-collapse="${v.num}">${open?'▾':'▸'} Volume ${v.num}</button><span class="st-vmeta">${meta}</span><button class="btn st-mini" data-st-volread="${v.num}">${vRead===v.chapters.length&&v.chapters.length?'Mark unread':'Mark all read'}</button></div><div class="st-bar"><div style="width:${vPct}%"></div></div>${open?`<div class="${prefs.view==='list'?'st-list':'st-grid'}" style="--st-min:${sizes[prefs.size]}px">${cards}</div>`:''}`;
     }).join('');
@@ -1786,6 +2170,12 @@ function openStructure(id){
       v.chapters.forEach(c=>{m.readChapters[`${v.num}:${c.num}`]=!all;});
       save();draw();refreshLib();return;
     }
+    if((b=t.closest('[data-st-cover]'))){
+      const vv=Number(b.dataset.v), cc=Number(b.dataset.c);
+      const chObj=m.volumes.find(x=>x.num===vv)?.chapters.find(x=>x.num===cc);
+      if(chObj?.keys?.[0]){ m.coverKey=chObj.keys[0]; save(); refreshLib(); showToastText(`🖼 Cover updated to Vol ${vv} Ch ${cc}`); }
+      return;
+    }
     if((b=t.closest('[data-st-read]'))){
       const k=`${Number(b.dataset.v)}:${Number(b.dataset.c)}`;
       m.readChapters[k]=!m.readChapters[k];save();draw();refreshLib();return;
@@ -1799,11 +2189,66 @@ function openStructure(id){
   });
   draw();
 }
-function jumpToPagePrompt(){
+async function jumpToPagePrompt(){
   const m=currentManga(),ch=m&&curChapter(m);if(!m||!ch)return;
-  const val=prompt(`Jump to page (1–${ch.pageCount||'?'})`,String(m.page));if(val===null)return;
+  const val=await uiPrompt(`Jump to page (1–${ch.pageCount||'?'})`,String(m.page),'Jump to page');
+  if(val===null)return;
   const p=Math.max(1,Math.min(ch.pageCount||99999,Math.floor(Number(val))));if(!Number.isFinite(p))return;
   m.page=isDouble()?spreadStart(p):p;save();loadCurrentPage();
+}
+
+function statsChartSVG(m){
+  const raw = ErlanAnalytics.computeChapterSeries(m, statsUI.chartCid);
+  if(!raw.length) return '<p class="hint">No chapters or counts recorded yet.</p>';
+  let bars = [];
+  if(statsUI.chartGroup === 'volume'){
+    const byV = new Map();
+    for(const r of raw){
+      if(!byV.has(r.vol)) byV.set(r.vol, { label: 'Vol ' + r.vol, vol: r.vol, ch: r.ch, story: 0, cover: 0, total: 0, timeMs: 0, pages: 0 });
+      const b = byV.get(r.vol);
+      b.story += r.story; b.cover += r.cover; b.total += r.total; b.timeMs += r.timeMs; b.pages += r.pages;
+    }
+    bars = [...byV.values()];
+  } else {
+    bars = raw;
+  }
+  const metric = statsUI.chartMetric;
+  const vals = bars.map(b => metric === 'time' ? Math.round(b.timeMs / 60000 * 10) / 10 : b.total);
+  const maxVal = Math.max(1, ...vals);
+  const barW = bars.length > 24 ? 26 : 36;
+  const gap = 8;
+  const padL = 32, padR = 12, padT = 18, padB = 34;
+  const svgW = Math.max(460, padL + padR + bars.length * (barW + gap));
+  const chartH = 136;
+  const svgH = padT + chartH + padB;
+  const rects = bars.map((b, i) => {
+    const x = padL + i * (barW + gap);
+    const val = vals[i];
+    const h = val > 0 ? Math.max(3, Math.round((val / maxVal) * chartH)) : 0;
+    const y = padT + chartH - h;
+    let body = '';
+    if(metric === 'time'){
+      const speed = b.timeMs > 60000 && b.pages ? ` · ${Math.round(b.pages / (b.timeMs / 60000))} p/m` : '';
+      const tip = `${b.label}: ${fmtDur(b.timeMs)}${speed} (click to open)`;
+      body = `<rect class="chart-bar" data-chart-v="${b.vol}" data-chart-ch="${b.ch}" x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="var(--accent)"><title>${esc(tip)}</title></rect>`;
+    } else {
+      const sh = b.total > 0 ? Math.round((b.story / Math.max(1, b.total)) * h) : 0;
+      const chH = Math.max(0, h - sh);
+      const tip = `${b.label}: ${b.total} (${b.story} story, ${b.cover} cover) — click to open`;
+      body = `<g class="chart-bar" data-chart-v="${b.vol}" data-chart-ch="${b.ch}"><title>${esc(tip)}</title>
+        <rect x="${x}" y="${y}" width="${barW}" height="${chH}" rx="3" fill="var(--cover)"/>
+        <rect x="${x}" y="${y + chH}" width="${barW}" height="${sh}" rx="3" fill="var(--story)"/>
+      </g>`;
+    }
+    const label = bars.length > 28 && i % 2 === 1 ? '' : b.label;
+    return `${body}${val > 0 ? `<text x="${x + barW / 2}" y="${Math.max(11, y - 4)}" text-anchor="middle" fill="var(--txt)" font-size="10" font-weight="700">${metric === 'time' ? (val >= 1 ? Math.round(val) + 'm' : '<1m') : val}</text>` : ''}<text x="${x + barW / 2}" y="${padT + chartH + 16}" text-anchor="middle" fill="var(--dim)" font-size="10">${esc(label)}</text>`;
+  }).join('');
+  return `<div class="chart-wrap"><svg class="chart-svg" width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}">
+    <line x1="${padL}" y1="${padT + chartH}" x2="${svgW - padR}" y2="${padT + chartH}" stroke="var(--line)" stroke-width="1"/>
+    <text x="${padL - 5}" y="${padT + 8}" text-anchor="end" fill="var(--dim)" font-size="10">${metric === 'time' ? Math.round(maxVal) + 'm' : maxVal}</text>
+    <text x="${padL - 5}" y="${padT + chartH}" text-anchor="end" fill="var(--dim)" font-size="10">0</text>
+    ${rects}
+  </svg></div>`;
 }
 
 function renderStats(){
@@ -1811,6 +2256,19 @@ function renderStats(){
   if(!m){ document.getElementById('main').innerHTML = `<p class="hint">No manga yet. Add one from the Library first, or tap <b>?</b> for the guide.</p>`; return; }
   statsMap = computeStats(m);
   lastSeenMap = computeLastSeen(m);
+  const daily = ErlanAnalytics.computeDailyStats(state.mangas, state.dailyActivity, state.goals);
+  const maxDayAct = Math.max(1, daily.goals.pagesPerDay, ...daily.last14Days.map(d => d.pages));
+  const dayCols = daily.last14Days.map(d => {
+    const pct = Math.min(100, Math.round(((d.pages || (d.mins > 0 ? d.mins : 0)) / maxDayAct) * 100));
+    return `<div class="day-col${d.metGoal ? ' met' : ''}" title="${d.dateKey}: ${d.pages} pages · ${d.mins}m · ${d.counts} counts">
+      <div class="day-bar-wrap"><div class="day-bar" style="height:${d.pages || d.mins ? Math.max(10, pct) : 2}%"></div></div>
+      <span>${d.label.slice(3)}</span>
+    </div>`;
+  }).join('');
+  const pageGoalPct = Math.min(100, Math.round((daily.todayPages / daily.goals.pagesPerDay) * 100));
+  const todayMins = Math.round((daily.todayTimeMs || 0) / 60000);
+  const timeGoalPct = Math.min(100, Math.round((todayMins / daily.goals.minsPerDay) * 100));
+
   const volumes = [...new Set(m.events.map(e => e.v))].sort((a,b) => a - b);
   let totStory = 0, totCover = 0;
   const totalRows = m.counters.map(c => {
@@ -1822,7 +2280,7 @@ function renderStats(){
       <td class="num" style="color:var(--story)">${s.story}</td>
       <td class="num" style="color:var(--cover)">${s.cover}</td>
       <td class="num">${s.story + s.cover}</td>
-      <td class="num">${lastStr}</td></tr>`;
+      <td class="num">${lastStr}${last ? ` <button class="icon" style="padding:1px 6px;font-size:11px" data-act="jumpLoc" data-v="${last.v}" data-ch="${last.ch || 1}" data-p="${last.p}">↪</button>` : ''}</td></tr>`;
   }).join('');
   const totalsTable = `<div class="wrap"><table class="tbl">
     <thead><tr><th>Counter</th><th>Story</th><th>Cover</th><th>Total</th><th>Last seen</th></tr></thead>
@@ -1838,7 +2296,7 @@ function renderStats(){
   let notesTable = '<p class="hint">No notes yet.</p>';
   if(noted.length){
     notesTable = `<div class="wrap"><table class="tbl">
-      <thead><tr><th>When</th><th>Counter</th><th>Vol</th><th>Ch</th><th>Page</th><th>Type</th><th>Note</th></tr></thead>
+      <thead><tr><th>When</th><th>Counter</th><th>Vol</th><th>Ch</th><th>Page</th><th>Type</th><th>Note</th><th></th></tr></thead>
       <tbody>${noted.map(e => {
         const c = m.counters.find(x => x.id === e.cid);
         const d = new Date(e.t);
@@ -1848,7 +2306,8 @@ function renderStats(){
           <td class="num">${e.v}</td><td class="num">${e.ch || 1}</td>
           <td class="num">p. ${e.p}</td>
           <td>${e.c ? '<span class="chip cover">cover</span>' : '<span class="chip story">story</span>'}</td>
-          <td>${esc(e.n)}</td></tr>`;
+          <td>${esc(e.n)}</td>
+          <td><button class="icon" data-act="jumpLoc" data-v="${e.v}" data-ch="${e.ch || 1}" data-p="${e.p}" title="Jump to page">↪</button></td></tr>`;
       }).join('')}</tbody></table></div>`;
   }
   let bookmarkTable = '<p class="hint">No bookmarks.</p>';
@@ -1859,33 +2318,164 @@ function renderStats(){
         <tr><td class="num">Vol ${b.v}</td><td class="num">Ch ${b.ch}</td>
           <td class="num">p. ${b.p}</td><td class="dim">${fullTime(b.t)}</td>
           <td style="text-align:right">
-            <button class="icon" data-act="jumpBm" data-idx="${i}">↪</button>
-            <button class="icon danger" data-act="delBm" data-idx="${i}">✕</button>
+            <button class="icon" data-act="jumpBm" data-idx="${i}" title="Open in reader">↪</button>
+            <button class="icon danger" data-act="delBm" data-idx="${i}" title="Delete">✕</button>
           </td></tr>`).join('')}
       </tbody></table></div>`;
   }
+
+  const galEvents = m.events
+    .filter(e => statsUI.galleryCid === 'all' || e.cid === statsUI.galleryCid)
+    .slice().reverse().slice(0, 36);
+  const galleryHTML = galEvents.length
+    ? `<div class="gallery-grid" id="statsGallery">${galEvents.map((e, idx) => {
+        const c = m.counters.find(x => x.id === e.cid);
+        return `<div class="gal-card" data-act="jumpLoc" data-v="${e.v}" data-ch="${e.ch || 1}" data-p="${e.p}">
+          <img data-gal-idx="${idx}" data-v="${e.v}" data-ch="${e.ch || 1}" data-p="${e.p}" alt="">
+          <div class="gal-body">
+            <div class="gal-meta"><span>${esc(c ? c.name : '?')}</span><span>V${e.v}·C${e.ch||1}·p${e.p}</span></div>
+            ${e.n ? `<div class="gal-note" title="${esc(e.n)}">${esc(e.n)}</div>` : ''}
+          </div>
+        </div>`;
+      }).join('')}</div>`
+    : '<p class="hint">No counted pages match this filter yet.</p>';
+
+  const snaps = m.snapshots || [];
+  const snapsHTML = snaps.length
+    ? `<div class="gallery-grid">${snaps.map((s, i) => `
+        <div class="gal-card" data-act="jumpLoc" data-v="${s.v}" data-ch="${s.ch}" data-p="${s.p}">
+          <img src="${s.dataUrl}" alt="">
+          <div class="gal-body">
+            <div class="gal-meta"><span>V${s.v}·C${s.ch}·p${s.p}</span><button class="icon danger" style="padding:0 5px;font-size:11px" data-act="delSnap" data-idx="${i}" title="Delete crop">✕</button></div>
+            ${s.note ? `<div class="gal-note" title="${esc(s.note)}">${esc(s.note)}</div>` : ''}
+          </div>
+        </div>`).join('')}</div>`
+    : '<p class="hint">No cropped panels yet. Use ✂ in the reader to crop &amp; save favorite panels.</p>';
+
+  const localSnaps = loadSnapshots();
+  const snapListHTML = localSnaps.length
+    ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">${localSnaps.map((s, idx) => `
+        <div class="snap-item">
+          <span><b>${esc(s.reason || 'Snapshot')}</b> · ${fullTime(s.t)} <span class="dim">(${s.mangasCount} manga, ${s.eventsCount} counts)</span></span>
+          <button class="btn" data-act="restoreSnap" data-idx="${idx}">Restore</button>
+        </div>`).join('')}</div>`
+    : '<div class="dim" style="font-size:12px;margin-top:6px">No local auto-snapshots saved yet.</div>';
+
   document.getElementById('main').innerHTML = `
+    <h3>Reading streak &amp; daily goals</h3>
+    <div class="streak-panel">
+      <div class="streak-top">
+        <div class="streak-cards">
+          <div class="streak-stat"><b>🔥 ${daily.streakDays}d</b><span>Current streak</span></div>
+          <div class="streak-stat"><b>${daily.todayPages} / ${daily.goals.pagesPerDay}</b><span>Pages today</span><div class="goal-bar"><div style="width:${pageGoalPct}%"></div></div></div>
+          <div class="streak-stat"><b>${todayMins} / ${daily.goals.minsPerDay}m</b><span>Minutes today</span><div class="goal-bar"><div style="width:${timeGoalPct}%"></div></div></div>
+          <div class="streak-stat"><b>${daily.todayCounts}</b><span>Counts today</span></div>
+        </div>
+        <button class="btn" id="editGoalsBtn">⚙ Edit goals</button>
+      </div>
+      <div class="day-strip">${dayCols}</div>
+    </div>
+
+    <h3>Visual charts &amp; timelines</h3>
+    <div class="chart-card">
+      <div class="chart-head">
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <select class="lib-select" id="chartMetricSel">
+            <option value="counts"${statsUI.chartMetric==='counts'?' selected':''}>Counts (story + cover)</option>
+            <option value="time"${statsUI.chartMetric==='time'?' selected':''}>Reading time</option>
+          </select>
+          <select class="lib-select" id="chartGroupSel">
+            <option value="volume"${statsUI.chartGroup==='volume'?' selected':''}>By Volume</option>
+            <option value="chapter"${statsUI.chartGroup==='chapter'?' selected':''}>By Chapter</option>
+          </select>
+          <select class="lib-select" id="chartCidSel">
+            <option value="all"${statsUI.chartCid==='all'?' selected':''}>All counters</option>
+            ${m.counters.map(c => `<option value="${c.id}"${statsUI.chartCid===c.id?' selected':''}>${esc(c.name)}</option>`).join('')}
+          </select>
+        </div>
+        <span class="dim" style="font-size:11px">Click any bar to jump to that volume/chapter</span>
+      </div>
+      ${statsChartSVG(m)}
+    </div>
+
     <h3>Reading direction</h3>
     <div class="savebar">
-      <button class="btn ${m.readingDirection === 'rtl' ? 'primary' : ''}"
-              data-act="setRTL">Right-to-left (manga)</button>
-      <button class="btn ${m.readingDirection === 'ltr' ? 'primary' : ''}"
-              data-act="setLTR">Left-to-right (western)</button>
+      <button class="btn ${m.readingDirection === 'rtl' ? 'primary' : ''}" data-act="setRTL">Right-to-left (manga)</button>
+      <button class="btn ${m.readingDirection === 'ltr' ? 'primary' : ''}" data-act="setLTR">Left-to-right (western)</button>
       <span class="dim" style="font-size:12px">Current: <b>${m.readingDirection === 'rtl' ? 'Right-to-left' : 'Left-to-right'}</b></span>
     </div>
     <h3>Reading time</h3>${readTimeHTML(m)}
     <h3>Volume summaries</h3>${volSummaries}
     <h3>Totals — all volumes</h3>${totalsTable}
+    <h3>Counted pages gallery</h3>
+    <div class="savebar">
+      <select class="lib-select" id="galCounterFilter">
+        <option value="all"${statsUI.galleryCid==='all'?' selected':''}>All counters (${m.events.length})</option>
+        ${m.counters.map(c => `<option value="${c.id}"${statsUI.galleryCid===c.id?' selected':''}>${esc(c.name)}</option>`).join('')}
+      </select>
+      <span class="dim" style="font-size:12px">Showing up to 36 recent counted pages · tap to jump</span>
+    </div>
+    ${galleryHTML}
+    <h3>Cropped panel snapshots</h3>${snapsHTML}
     <h3>Notes</h3>${notesTable}
     <h3>Bookmarks</h3>${bookmarkTable}
     <h3>Reading sessions · Last 30</h3>${(m.readingSessions||[]).length ? `<div class="wrap"><table class="tbl"><thead><tr><th>Started</th><th>Duration</th><th>Pages</th><th>Chapters</th><th>Range</th></tr></thead><tbody>${m.readingSessions.slice(0,30).map(s=>`<tr><td>${fullTime(s.startedAt)}</td><td>${Math.round((s.durationMs||0)/60000)} min</td><td>${s.uniquePages||0}</td><td>${(s.chapters||[]).length}</td><td>Vol ${s.from?.v||'?'} Ch ${s.from?.ch||'?'} → Vol ${s.to?.v||'?'} Ch ${s.to?.ch||'?'}<div class="dim">${(s.chapterBreakdown||[]).map(x=>`Ch ${x.ch}: ${x.uniquePages}p / ${Math.round(x.timeMs/60000)}m`).join(' · ')}</div></td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">No reading sessions yet.</p>'}
-    <h3>Data</h3>
+    <h3>Data &amp; backups</h3>
     <div class="savebar">
-      <button class="btn" data-act="exportSave">💾 Save counters</button>
+      <button class="btn" data-act="exportSave">💾 Save counters JSON</button>
+      <button class="btn" data-act="importSave">📥 Import backup</button>
       <button class="btn" data-act="exportCSV">⬇ Export CSV</button>
+      <button class="btn" data-act="saveSnapNow">📌 Save snapshot now</button>
+      <label class="dim" style="font-size:12px;display:flex;align-items:center;gap:6px">Reminder
+        <select class="lib-select" id="backupIntervalSel">
+          <option value="0"${state.backupIntervalDays===0?' selected':''}>Off</option>
+          <option value="1"${state.backupIntervalDays===1?' selected':''}>Daily</option>
+          <option value="3"${state.backupIntervalDays===3?' selected':''}>Every 3 days</option>
+          <option value="7"${state.backupIntervalDays===7?' selected':''}>Weekly</option>
+        </select>
+      </label>
       <button class="btn danger" data-act="resetCounts">Reset counts</button>
-      <button class="btn danger" data-act="deleteManga" data-id="${m.id}">Delete manga</button>
-    </div>`;
+      <button class="btn danger" data-act="deleteManga" data-id="${m.id}">${m.isDefaultDrive ? 'Hide default manga' : 'Delete manga'}</button>
+    </div>
+    ${snapListHTML}`;
+
+  document.getElementById('chartMetricSel')?.addEventListener('change', e => { statsUI.chartMetric = e.target.value; renderStats(); });
+  document.getElementById('chartGroupSel')?.addEventListener('change', e => { statsUI.chartGroup = e.target.value; renderStats(); });
+  document.getElementById('chartCidSel')?.addEventListener('change', e => { statsUI.chartCid = e.target.value; renderStats(); });
+  document.getElementById('galCounterFilter')?.addEventListener('change', e => { statsUI.galleryCid = e.target.value; renderStats(); });
+  document.getElementById('backupIntervalSel')?.addEventListener('change', e => { state.backupIntervalDays = Number(e.target.value) || 0; save(); showToastText('Backup reminder updated'); });
+  document.querySelectorAll('[data-chart-v]').forEach(el => {
+    el.addEventListener('click', () => jumpToLoc(el.dataset.chartV, el.dataset.chartCh, 1));
+  });
+  document.getElementById('editGoalsBtn')?.addEventListener('click', async () => {
+    const pv = await uiPrompt('Daily pages goal:', String(state.goals.pagesPerDay), 'Reading Goals');
+    if(pv === null) return;
+    const mv = await uiPrompt('Daily minutes goal:', String(state.goals.minsPerDay), 'Reading Goals');
+    if(mv === null) return;
+    state.goals.pagesPerDay = Math.max(1, parseInt(pv, 10) || 20);
+    state.goals.minsPerDay = Math.max(1, parseInt(mv, 10) || 15);
+    save();
+    renderStats();
+  });
+  const galEl = document.getElementById('statsGallery');
+  if(galEl){
+    const io = new IntersectionObserver(entries => entries.forEach(async en => {
+      if(!en.isIntersecting) return;
+      io.unobserve(en.target);
+      try{
+        const v = Number(en.target.dataset.v), chNum = Number(en.target.dataset.ch), p = Number(en.target.dataset.p);
+        const chObj = m.volumes.find(x => x.num === v)?.chapters.find(x => x.num === chNum);
+        if(!chObj) return;
+        if(m.sourceType === 'gdrive' && chObj.keys?.[p - 1]){
+          en.target.src = driveImageUrl(chObj.keys[p - 1]);
+        } else {
+          const f = await getPageFile(m, chObj, p);
+          en.target.src = URL.createObjectURL(f);
+        }
+      }catch(_){}
+    }), { rootMargin: '140px' });
+    galEl.querySelectorAll('img[data-gal-idx]').forEach(img => io.observe(img));
+  }
 }
 
 /* Reader */
@@ -1933,6 +2523,7 @@ function renderReader(){
         </div>
         <div class="fs-top-right">
           <button class="fs-btn big" id="fsJump" title="Jump to volume / chapter">📑 Vol ${m.volume} · Ch ${m.chapter}</button>
+          <button class="fs-btn" id="fsCrop" title="Crop panel / quick note">✂</button>
           <button class="fs-btn" id="fsBookmark" title="Bookmark">🔖</button>
           <button class="fs-btn" id="fsFullscreen" title="Fullscreen">⛶</button>
           <button class="fs-btn" id="fsFit" title="Cycle fit mode (F)">Fit</button>
@@ -1958,6 +2549,7 @@ function renderReader(){
           ${countersHTML}
         </div>
         <div class="fs-drawer-foot">
+          <button class="fs-btn big" id="fsSetCover" title="Set current page as cover" style="flex:1">🖼 Cover</button>
           <button class="fs-btn big" id="fsBookmark2" style="flex:1">🔖 Bookmark</button>
           <button class="fs-btn big" id="fsExit" style="flex:1">Exit</button>
         </div>
@@ -2134,6 +2726,10 @@ async function getPageFile(m, ch, page){
   } else if(m.sourceType === 'uploaded'){
     file = await idbGet(pathKey);
     if(!file) throw new Error('no-blob');
+  } else if(m.sourceType === 'gdrive' || String(pathKey).startsWith('gdrive:')){
+    const resp = await fetch(driveImageUrl(pathKey));
+    if(!resp.ok) throw new Error('no-drive');
+    file = await resp.blob();
   } else throw new Error('no-source');
   while(pageCache.size >= maxCacheSize()){
     const firstKey = pageCache.keys().next().value;
@@ -2142,12 +2738,50 @@ async function getPageFile(m, ch, page){
   pageCache.set(key, file);
   return file;
 }
+async function maybeTrimPageBlob(cacheKey, blob){
+  if(!rs.autoTrim || !blob) return blob;
+  if(trimmedPageCache.has(cacheKey)) return trimmedPageCache.get(cacheKey);
+  try{
+    const bmp = await createImageBitmap(blob);
+    const maxScan = 520;
+    const scale = Math.min(1, maxScan / Math.max(bmp.width, bmp.height));
+    const sw = Math.max(1, Math.round(bmp.width * scale));
+    const sh = Math.max(1, Math.round(bmp.height * scale));
+    const scanCanvas = document.createElement('canvas');
+    scanCanvas.width = sw; scanCanvas.height = sh;
+    const sctx = scanCanvas.getContext('2d', { willReadFrequently: true });
+    sctx.drawImage(bmp, 0, 0, sw, sh);
+    const imgData = sctx.getImageData(0, 0, sw, sh);
+    const box = ErlanAnalytics.detectWhiteMargins(imgData.data, sw, sh);
+    if(!box.trimmed){
+      bmp.close();
+      return blob;
+    }
+    const rx = Math.max(0, Math.floor(box.x / scale));
+    const ry = Math.max(0, Math.floor(box.y / scale));
+    const rw = Math.min(bmp.width - rx, Math.ceil(box.w / scale));
+    const rh = Math.min(bmp.height - ry, Math.ceil(box.h / scale));
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = Math.max(1, rw);
+    outCanvas.height = Math.max(1, rh);
+    outCanvas.getContext('2d').drawImage(bmp, rx, ry, rw, rh, 0, 0, outCanvas.width, outCanvas.height);
+    bmp.close();
+    const outBlob = await new Promise(res => outCanvas.toBlob(res, 'image/jpeg', 0.92));
+    const finalBlob = outBlob || blob;
+    while(trimmedPageCache.size >= 24) trimmedPageCache.delete(trimmedPageCache.keys().next().value);
+    trimmedPageCache.set(cacheKey, finalBlob);
+    return finalBlob;
+  }catch(_){
+    return blob;
+  }
+}
 function errMsg(err){
   const c = err && err.message;
   if(c === 'no-perm')   return 'The browser needs your OK again to read this folder.';
   if(c === 'no-handle') return 'This folder is not connected in this browser yet.';
   if(c === 'no-file')   return 'Page file missing — folder may have changed.';
   if(c === 'no-blob')   return 'Page image missing from storage.';
+  if(c === 'no-drive')  return 'Could not stream page from Google Drive.';
   if(c === 'no-source') return 'No images linked for this manga.';
   return 'Could not load page.';
 }
@@ -2264,7 +2898,10 @@ async function loadCurrentPage(){
   const rtl = m.readingDirection !== 'ltr';
   let pages = spreadPagesFor(m, ch, m.page, total);
   try{
-    const files = await Promise.all(pages.map(p => getPageFile(m, ch, p)));
+    const rawFiles = await Promise.all(pages.map(p => getPageFile(m, ch, p)));
+    const files = rs.autoTrim
+      ? await Promise.all(rawFiles.map((f, idx) => maybeTrimPageBlob(pageCacheKey(m, ch, pages[idx]) || (m.id + '|' + pages[idx]), f)))
+      : rawFiles;
     if(token !== currentPageLoadToken) return;
     let urls = files.map(f => URL.createObjectURL(f));
     let imgs = urls.map(u => { const i = new Image(); i.src = u; i.alt = ''; i.draggable = false; return i; });
@@ -2460,7 +3097,8 @@ function renderStrip(m, ch){
     if(st.loaded.has(i) || st.loading.has(i) || i < 1 || i > total) return;
     st.loading.add(i);
     try{
-      const file = await getPageFile(m, ch, i);
+      const rawFile = await getPageFile(m, ch, i);
+      const file = rs.autoTrim ? await maybeTrimPageBlob(pageCacheKey(m, ch, i) || (m.id + '|' + i), rawFile) : rawFile;
       if(stripState !== st) return;
       const url = URL.createObjectURL(file);
       const img = new Image();
@@ -2793,6 +3431,7 @@ function applySetting(k, v){
       save(); lastNavDelta = 0; applyReaderSettings(); loadCurrentPage(); break;
     case 'stripMargin': case 'grey': case 'dim': applyReaderSettings(); break;
     case 'keepZoom': if(!rs.keepZoom) resetZoom(); break;
+    case 'autoTrim': trimmedPageCache.clear(); loadCurrentPage(); break;
     case 'progressPos': applyReaderSettings(); setProgress(lastProgress); break;
     case 'scrollMode': case 'scrollSpeed': case 'advanceSecs': autoRestart(); updatePlayBtn(); break;
     case 'preload':
@@ -2862,6 +3501,10 @@ function settingsHTML(){
       <div class="rs-note">Tap the middle of the page to show / hide the reader bars.</div>
     </div>
 
+    <div class="rs-sec">
+      <label class="rs-check"><input type="checkbox" data-chk="autoTrim"> Auto-trim white page margins</label>
+      <div class="rs-note">Automatically crops blank white borders around manga pages for larger panels.</div>
+    </div>
     <div class="rs-sec">
       <label class="rs-check"><input type="checkbox" data-chk="grey"> Greyscale pages</label>
     </div>
@@ -3057,6 +3700,14 @@ function wireReaderEvents(){
     save();
     showToastText('🔖 Bookmarked');
   };
+  document.getElementById('fsCrop')?.addEventListener('click', openCropModal);
+  document.getElementById('fsSetCover')?.addEventListener('click', () => {
+    const m = currentManga(), ch = m && curChapter(m);
+    if(!m || !ch || !ch.keys?.[m.page - 1]) return;
+    m.coverKey = ch.keys[m.page - 1];
+    save();
+    showToastText(`🖼 Page ${m.page} set as manga cover`);
+  });
   document.getElementById('fsBookmark')?.addEventListener('click', bookmark);
   document.getElementById('fsBookmark2')?.addEventListener('click', bookmark);
   document.getElementById('fsExit')?.addEventListener('click', () => setView('library'));
@@ -3086,6 +3737,129 @@ function wireReaderEvents(){
   });
 }
 
+async function openCropModal(){
+  const m = currentManga(), ch = m && curChapter(m);
+  if(!m || !ch){ showToastText('No page loaded to crop'); return; }
+  let blob;
+  try{ blob = await getPageFile(m, ch, m.page); }
+  catch(e){ showToastText(errMsg(e)); return; }
+  const bmp = await createImageBitmap(blob);
+  const url = URL.createObjectURL(blob);
+  const o = makeOverlay('cropModal', 'min(640px,95vw)');
+  const box = o.querySelector('.modal');
+  const counterOpts = m.counters.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  box.innerHTML = `<h3>✂ Crop Panel &amp; Quick Note (p. ${m.page})</h3>
+    <div class="dim" style="font-size:12px">Drag across the page to select a panel region, or save the full page.</div>
+    <div class="crop-wrap" id="cropWrap">
+      <div class="crop-canvas-box" id="cropBox">
+        <img id="cropSrcImg" src="${url}" alt="">
+        <div class="crop-rect" id="cropRect" style="left:10%;top:10%;width:80%;height:80%"></div>
+      </div>
+    </div>
+    <div class="crop-preview-row">
+      <img class="crop-thumb" id="cropThumb" alt="Preview">
+      <div style="flex:1;min-width:190px;display:flex;flex-direction:column;gap:8px">
+        <input type="text" id="cropNoteInp" placeholder="Reaction or panel note (optional)…">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select id="cropCounterSel" style="flex:1">
+            <option value="">Save panel without counter event</option>
+            ${counterOpts}
+          </select>
+          <button class="btn" id="cropFullBtn">Full page</button>
+        </div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="cropDlBtn">⬇ Download PNG</button>
+      <button class="btn" id="cropCloseBtn">Cancel</button>
+      <button class="btn primary" id="cropSaveBtn">💾 Save Panel + Note</button>
+    </div>`;
+
+  let sel = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+  const imgEl = box.querySelector('#cropSrcImg');
+  const rectEl = box.querySelector('#cropRect');
+  const thumbEl = box.querySelector('#cropThumb');
+  const boxEl = box.querySelector('#cropBox');
+
+  const renderCroppedCanvas = (maxDim = 0) => {
+    const sx = Math.max(0, Math.round(sel.x * bmp.width));
+    const sy = Math.max(0, Math.round(sel.y * bmp.height));
+    const sw = Math.max(4, Math.round(sel.w * bmp.width));
+    const sh = Math.max(4, Math.round(sel.h * bmp.height));
+    const scale = maxDim && Math.max(sw, sh) > maxDim ? (maxDim / Math.max(sw, sh)) : 1;
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(sw * scale));
+    c.height = Math.max(1, Math.round(sh * scale));
+    c.getContext('2d').drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c;
+  };
+  const syncSelection = () => {
+    rectEl.style.left = (sel.x * 100) + '%';
+    rectEl.style.top = (sel.y * 100) + '%';
+    rectEl.style.width = (sel.w * 100) + '%';
+    rectEl.style.height = (sel.h * 100) + '%';
+    const c = renderCroppedCanvas(220);
+    thumbEl.src = c.toDataURL('image/jpeg', 0.85);
+  };
+  imgEl.addEventListener('load', syncSelection, { once: true });
+  if(imgEl.complete) syncSelection();
+
+  let dragStart = null;
+  boxEl.addEventListener('pointerdown', e => {
+    const r = imgEl.getBoundingClientRect();
+    if(!r.width || !r.height) return;
+    boxEl.setPointerCapture(e.pointerId);
+    const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    const y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    dragStart = { x, y };
+    sel = { x, y, w: 0.02, h: 0.02 };
+    syncSelection();
+  });
+  boxEl.addEventListener('pointermove', e => {
+    if(!dragStart) return;
+    const r = imgEl.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    const y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    sel = {
+      x: Math.min(dragStart.x, x),
+      y: Math.min(dragStart.y, y),
+      w: Math.max(0.03, Math.abs(x - dragStart.x)),
+      h: Math.max(0.03, Math.abs(y - dragStart.y))
+    };
+    syncSelection();
+  });
+  boxEl.addEventListener('pointerup', () => { dragStart = null; });
+
+  const cleanup = () => { URL.revokeObjectURL(url); bmp.close(); o.remove(); };
+  box.querySelector('#cropFullBtn').addEventListener('click', () => { sel = { x:0, y:0, w:1, h:1 }; syncSelection(); });
+  box.querySelector('#cropCloseBtn').addEventListener('click', cleanup);
+  box.querySelector('#cropDlBtn').addEventListener('click', () => {
+    const c = renderCroppedCanvas(0);
+    c.toBlob(b => {
+      if(!b) return;
+      const dlUrl = URL.createObjectURL(b);
+      const a = document.createElement('a');
+      a.href = dlUrl;
+      a.download = `${m.title.replace(/[^\w\-]+/g, '_')}_v${m.volume}_c${m.chapter}_p${m.page}.png`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
+    }, 'image/png');
+  });
+  box.querySelector('#cropSaveBtn').addEventListener('click', () => {
+    const c = renderCroppedCanvas(720);
+    const dataUrl = c.toDataURL('image/jpeg', 0.82);
+    const note = box.querySelector('#cropNoteInp').value.trim();
+    const cid = box.querySelector('#cropCounterSel').value;
+    if(!Array.isArray(m.snapshots)) m.snapshots = [];
+    m.snapshots.unshift({ v: m.volume, ch: m.chapter, p: m.page, note, dataUrl, t: Date.now() });
+    if(m.snapshots.length > 30) m.snapshots.length = 30;
+    if(cid) addEvent(cid, false, note || 'Panel snapshot', true);
+    save();
+    cleanup();
+    showToastText('✂ Panel snapshot saved to Stats');
+  });
+}
+
 function renderMain(){
   if(state.view === 'library')       renderLibrary();
   else if(state.view === 'counter')  renderCounter();
@@ -3100,6 +3874,7 @@ function addEvent(cid, isCover, note, silent){
     c: isCover ? 1 : 0, t: Date.now() };
   if(note) ev.n = note;
   m.events.push(ev);
+  recordDailyActivity({ counts: 1 });
   save();
   if(!silent) showToast(cid, isCover, m);
   if(state.view === 'reader') renderReaderPinned();
@@ -3175,17 +3950,49 @@ async function continueAddManga(){
   const mode = document.querySelector('input[name="addmode"]:checked').value;
   closeAddModal();
   if(mode === 'folder'){
-    if(!HAS_FS_API){ alert('Folder linking needs Chrome / Edge on desktop.'); return; }
+    if(!HAS_FS_API){ await uiAlert('Folder linking needs Chrome / Edge on desktop.'); return; }
     await pickFolderAndBuildDraft();
   } else if(mode === 'cbz')    await pickCbzAndBuildDraft();
   else if(mode === 'images')   await pickImagesAndBuildDraft();
+  else if(mode === 'gdrive')   await pickDriveFolderAndBuildDraft();
+}
+async function pickDriveFolderAndBuildDraft(){
+  const raw = await uiPrompt(
+    'Paste a public Google Drive folder link or ID (anyone with the link can view):',
+    `https://drive.google.com/drive/folders/${DEFAULT_DRIVE_FOLDER_ID}`,
+    'Link Google Drive Manga'
+  );
+  if(raw === null) return;
+  const folderId = ErlanDriveParser.extractDriveFolderId(raw);
+  if(!folderId){ await uiAlert('Invalid Google Drive folder URL or ID.'); return; }
+  showToastText('☁️ Scanning Google Drive folder…');
+  try{
+    const data = await fetchDriveMangaManifest(folderId, true);
+    const series = data.mangas?.[0];
+    if(!series || !series.volumes?.length){
+      await uiAlert('No readable manga images or chapters found in that Drive folder.');
+      return;
+    }
+    draft = {
+      kind: 'gdrive',
+      driveFolderId: folderId,
+      isDefaultDrive: folderId === DEFAULT_DRIVE_FOLDER_ID,
+      title: series.title || 'Google Drive Manga',
+      volumes: series.volumes,
+      coverKey: series.coverKey,
+      totalPages: series.totalPages
+    };
+    openReorgModal();
+  }catch(e){
+    await uiAlert('Could not scan Google Drive folder: ' + (e.message || 'error'));
+  }
 }
 async function pickFolderAndBuildDraft(){
   try{
     const handle = await window.showDirectoryPicker({ mode: 'read' });
     showToastText('Scanning folder…');
     const { volumes, coverKey, totalPages } = await scanFolderHandle(handle);
-    if(!volumes.length){ alert('No image files found.'); return; }
+    if(!volumes.length){ await uiAlert('No image files found.'); return; }
     draft = {
       kind: 'folder', handle,
       folderName: handle.name,
@@ -3314,7 +4121,7 @@ async function pickCbzAndBuildDraft(){
         all.push(...parsed);
       }
       const merged = mergeVolumes(all);
-      if(!merged.length){ alert('No images found.'); return; }
+      if(!merged.length){ await uiAlert('No images found.'); return; }
       const totalPages = merged.reduce((s, v) =>
         s + v.chapters.reduce((cs, c) => cs + c.pageCount, 0), 0);
       const estBytes = files.reduce((s, f) => s + f.size, 0);
@@ -3326,7 +4133,7 @@ async function pickCbzAndBuildDraft(){
       openReorgModal();
     }catch(e){
       console.warn(e);
-      alert('Could not read CBZ: ' + e.message);
+      await uiAlert('Could not read CBZ: ' + e.message);
     }
   };
   input.click();
@@ -3431,9 +4238,9 @@ async function pickImagesAndBuildDraft(){
   input.accept = 'image/*';
   input.multiple = true;
   if(!IS_MOBILE && 'webkitdirectory' in input) input.webkitdirectory = true;
-  input.onchange = () => {
+  input.onchange = async () => {
     const files = Array.from(input.files || []).filter(f => isImage(f.name));
-    if(!files.length){ alert('No image files selected.'); return; }
+    if(!files.length){ await uiAlert('No image files selected.'); return; }
     files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     const totalBytes = files.reduce((s, f) => s + f.size, 0);
     draft = {
@@ -3512,9 +4319,24 @@ async function saveReorg(){
   draft.volumes.sort((a,b) => a.num - b.num);
   draft.volumes.forEach(v => v.chapters.sort((a,b) => a.num - b.num));
   const titleInput = document.getElementById('reorgTitleInput').value.trim();
-  if(!titleInput){ alert('Please enter a title.'); return; }
+  if(!titleInput){ await uiAlert('Please enter a title.'); return; }
   const manga = emptyManga(titleInput);
-  if(draft.kind === 'folder'){
+  if(draft.kind === 'gdrive'){
+    manga.sourceType = 'gdrive';
+    manga.driveFolderId = draft.driveFolderId;
+    manga.isDefaultDrive = !!draft.isDefaultDrive;
+    manga.driveSyncedAt = Date.now();
+    manga.folderName = titleInput;
+    manga.volumes = draft.volumes.map(v => ({
+      num: v.num,
+      chapters: v.chapters.map(c => ({
+        num: c.num, name: c.name || null, pageCount: c.pageCount,
+        keys: c.keys ? c.keys.slice() : []
+      }))
+    }));
+    manga.coverKey = draft.coverKey || manga.volumes[0]?.chapters[0]?.keys[0] || null;
+    if(manga.isDefaultDrive) state.defaultDriveMode = 'added';
+  } else if(draft.kind === 'folder'){
     manga.sourceType = 'folder';
     manga.folderName = draft.folderName;
     manga.volumes = draft.volumes.map(v => ({
@@ -3646,19 +4468,79 @@ function relinkFolder(id){
     }
   }).catch(e => { if(e.name !== 'AbortError') console.warn(e); });
 }
-function renameManga(id){
+async function renameManga(id){
   const m = state.mangas.find(x => x.id === id);
   if(!m) return;
-  const name = prompt('New title:', m.title);
+  const name = await uiPrompt('New title:', m.title, 'Rename manga');
   if(name === null) return;
   if(name.trim()) m.title = name.trim();
   save();
   renderLibrary();
 }
-function deleteManga(id){
+function openEditMangaModal(id){
   const m = state.mangas.find(x => x.id === id);
   if(!m) return;
-  if(!confirm(`Delete "${m.title}"? Counters, notes, bookmarks all removed.`)) return;
+  normalizeMangaFields(m);
+  let rating = m.rating || 0;
+  const o = makeOverlay('editMangaModal', 'min(480px,94vw)');
+  const box = o.querySelector('.modal');
+  const shelfOpts = Object.entries(SHELF_LABELS).map(([k, lbl]) =>
+    `<option value="${k}"${m.shelf === k ? ' selected' : ''}>${lbl}</option>`).join('');
+  box.innerHTML = `<h3>✎ Edit Manga Details</h3>
+    <div><label>Title</label><input type="text" id="emTitle" value="${esc(m.title)}"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div><label>Author / Artist</label><input type="text" id="emAuthor" value="${esc(m.author)}" placeholder="Optional"></div>
+      <div><label>Shelf</label><select id="emShelf">${shelfOpts}</select></div>
+    </div>
+    <div><label>Rating</label>
+      <div class="rating-stars" id="emStars">${[1,2,3,4,5].map(n => `<button type="button" data-star="${n}" class="${n <= rating ? 'on' : ''}">★</button>`).join('')}<button type="button" data-star="0" style="font-size:12px">Clear</button></div>
+    </div>
+    <div><label>Tags (comma separated)</label><input type="text" id="emTags" value="${esc((m.tags || []).join(', '))}" placeholder="yuri, drama, fantasy"></div>
+    <div><label>Personal notes</label><textarea id="emNotes" rows="3" placeholder="Notes about this series…">${esc(m.notes)}</textarea></div>
+    <div class="actions" style="justify-content:space-between">
+      <button class="btn" id="emResetCover" type="button">Reset cover to p.1</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn" id="emCancel" type="button">Cancel</button>
+        <button class="btn primary" id="emSave" type="button">Save</button>
+      </div>
+    </div>`;
+  box.querySelector('#emStars').addEventListener('click', e => {
+    const b = e.target.closest('[data-star]');
+    if(!b) return;
+    rating = Number(b.dataset.star) || 0;
+    box.querySelectorAll('#emStars [data-star]').forEach(btn => {
+      const s = Number(btn.dataset.star);
+      btn.classList.toggle('on', s > 0 && s <= rating);
+    });
+  });
+  box.querySelector('#emResetCover').addEventListener('click', () => {
+    const firstKey = m.volumes[0]?.chapters[0]?.keys?.[0] || null;
+    if(firstKey){ m.coverKey = firstKey; save(); showToastText('Cover reset to Vol 1 Ch 1 p.1'); }
+  });
+  box.querySelector('#emCancel').addEventListener('click', () => o.remove());
+  box.querySelector('#emSave').addEventListener('click', () => {
+    const title = box.querySelector('#emTitle').value.trim();
+    if(!title){ uiAlert('Title cannot be empty.'); return; }
+    m.title = title;
+    m.author = box.querySelector('#emAuthor').value.trim();
+    m.shelf = box.querySelector('#emShelf').value;
+    m.rating = rating;
+    m.tags = box.querySelector('#emTags').value.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean);
+    m.notes = box.querySelector('#emNotes').value.trim();
+    save();
+    o.remove();
+    renderMain();
+    showToastText('✓ Details saved');
+  });
+}
+async function deleteManga(id){
+  const m = state.mangas.find(x => x.id === id);
+  if(!m) return;
+  if(m.isDefaultDrive){
+    toggleDefaultDriveVisibility();
+    return;
+  }
+  if(!(await uiConfirm(`Delete "${m.title}"? Counters, notes, bookmarks all removed.`, 'Delete manga', true))) return;
   state.mangas = state.mangas.filter(x => x.id !== id);
   (async () => {
     try{
@@ -3673,21 +4555,21 @@ function deleteManga(id){
   else renderMain();
 }
 
-function addCounterToTab(tab){
+async function addCounterToTab(tab){
   const m = currentManga();
   if(!m) return;
-  const name = prompt('Counter name:');
+  const name = await uiPrompt('Counter name:', '', 'Add counter');
   if(name === null) return;
   const trimmed = name.trim();
   if(!trimmed) return;
-  let key = prompt('Keybind (single character):', suggestKey(tab, m.counters));
+  let key = await uiPrompt('Keybind (single character):', suggestKey(tab, m.counters), 'Keybind');
   if(key === null) return;
   key = key.trim().toLowerCase().slice(0, 1);
   if(!key) return;
   if(m.counters.some(c => c.tab === tab && c.key === key)){
-    alert('That key is already used in this tab.'); return;
+    await uiAlert('That key is already used in this tab.'); return;
   }
-  if(key >= '1' && key <= '5'){ alert('Digits 1–5 are reserved.'); return; }
+  if(key >= '1' && key <= '5'){ await uiAlert('Digits 1–5 are reserved.'); return; }
   m.counters.push({
     id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
     name: trimmed, tab, key
@@ -3695,28 +4577,28 @@ function addCounterToTab(tab){
   save();
   renderCounter();
 }
-function editCounterOfManga(id){
+async function editCounterOfManga(id){
   const m = currentManga();
   const c = m.counters.find(x => x.id === id);
   if(!c) return;
-  const name = prompt('Name:', c.name);
+  const name = await uiPrompt('Counter name:', c.name, 'Edit counter');
   if(name === null) return;
   if(name.trim()) c.name = name.trim();
-  const key = prompt('Keybind (single character):', c.key);
+  const key = await uiPrompt('Keybind (single character):', c.key, 'Edit keybind');
   if(key !== null){
     const k = key.trim().toLowerCase().slice(0, 1);
-    if(k >= '1' && k <= '5') alert('Digits 1–5 reserved.');
+    if(k >= '1' && k <= '5') await uiAlert('Digits 1–5 reserved.');
     else if(k && !m.counters.some(o => o.id !== c.id && o.tab === c.tab && o.key === k)) c.key = k;
-    else if(k) alert('That key is already used in this tab.');
+    else if(k) await uiAlert('That key is already used in this tab.');
   }
   save();
   renderCounter();
 }
-function deleteCounterOfManga(id){
+async function deleteCounterOfManga(id){
   const m = currentManga();
   const c = m.counters.find(x => x.id === id);
   if(!c) return;
-  if(!confirm(`Delete "${c.name}" and all its counts?`)) return;
+  if(!(await uiConfirm(`Delete "${c.name}" and all its counts?`, 'Delete counter', true))) return;
   m.counters = m.counters.filter(x => x.id !== id);
   m.events = m.events.filter(e => e.cid !== id);
   save();
@@ -3730,13 +4612,107 @@ function togglePinCounter(id){
   save();
   if(state.view === 'counter') renderCounter();
 }
-function resetCounts(){
+async function resetCounts(){
   const m = currentManga();
   if(!m) return;
-  if(!confirm(`Reset ALL counts for "${m.title}"?`)) return;
+  if(!(await uiConfirm(`Reset ALL counts for "${m.title}"? (A local auto-snapshot will be saved first.)`, 'Reset counts', true))) return;
+  saveAutoSnapshot('Before reset');
   m.events = [];
   save();
   renderMain();
+}
+
+function loadSnapshots(){
+  try{
+    const arr = JSON.parse(localStorage.getItem(SNAPSHOTS_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  }catch(_){ return []; }
+}
+function saveAutoSnapshot(reason = 'Auto-snapshot'){
+  try{
+    const snaps = loadSnapshots();
+    const eventsCount = state.mangas.reduce((s, m) => s + (m.events || []).length, 0);
+    const slimState = {
+      ...state,
+      mangas: state.mangas.map(m => ({ ...m, snapshots: [] }))
+    };
+    snaps.unshift({
+      t: Date.now(),
+      reason,
+      mangasCount: state.mangas.length,
+      eventsCount,
+      data: slimState
+    });
+    if(snaps.length > 5) snaps.length = 5;
+    localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(snaps));
+  }catch(_){}
+}
+async function restoreSnapshot(idx){
+  const snaps = loadSnapshots();
+  const snap = snaps[idx];
+  if(!snap || !snap.data) return;
+  if(!(await uiConfirm(`Restore snapshot from ${fullTime(snap.t)}? Current unsaved counts will be overwritten.`, 'Restore snapshot', true))) return;
+  const parsed = snap.data;
+  if(Array.isArray(parsed.mangas)) parsed.mangas.forEach(normalizeMangaFields);
+  state = { ...defaultLibrary(), ...parsed };
+  save();
+  renderMain();
+  showToastText('✓ Snapshot restored');
+}
+function importSave(){
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = '.json,application/json';
+  inp.onchange = async () => {
+    const file = inp.files?.[0];
+    if(!file) return;
+    try{
+      const payload = JSON.parse(await file.text());
+      saveAutoSnapshot('Before JSON import');
+      if(payload && Array.isArray(payload.mangas)){
+        payload.mangas.forEach(normalizeMangaFields);
+        for(const im of payload.mangas){
+          const ex = state.mangas.find(x => x.title.toLowerCase() === String(im.title || '').toLowerCase());
+          if(ex){
+            ex.counters = im.counters || ex.counters;
+            ex.events = im.events || ex.events;
+            ex.bookmarks = im.bookmarks || ex.bookmarks;
+            ex.volume = im.volume || ex.volume;
+            ex.chapter = im.chapter || ex.chapter;
+            ex.page = im.page || ex.page;
+          } else {
+            state.mangas.push(im);
+          }
+        }
+        save(); renderMain(); showToastText('📥 Full library backup imported');
+        return;
+      }
+      const pm = payload?.manga || payload;
+      if(!pm || !Array.isArray(pm.counters) || !Array.isArray(pm.events)){
+        await uiAlert('This JSON file is not a valid ErlanYomi backup.');
+        return;
+      }
+      const cur = currentManga();
+      let target = state.mangas.find(x => x.title.toLowerCase() === String(pm.title || '').toLowerCase()) || cur;
+      if(target && (await uiConfirm(`Import backup into existing "${target.title}"? (Cancel creates a separate entry.)`, 'Import Backup'))){
+        target.counters = pm.counters;
+        target.events = pm.events;
+        target.bookmarks = pm.bookmarks || target.bookmarks;
+        target.volume = pm.volume || target.volume;
+        target.chapter = pm.chapter || target.chapter;
+        target.page = pm.page || target.page;
+        if(pm.readingDirection) target.readingDirection = pm.readingDirection;
+      } else {
+        target = normalizeMangaFields({ ...emptyManga(pm.title || 'Imported Manga'), ...pm, id: 'm' + Date.now().toString(36) });
+        state.mangas.push(target);
+      }
+      state.currentMangaId = target.id;
+      save(); renderMain(); showToastText(`📥 Imported "${esc(target.title)}"`);
+    }catch(e){
+      await uiAlert('Could not read JSON backup: ' + (e.message || 'invalid JSON'));
+    }
+  };
+  inp.click();
 }
 
 function download(filename, text, type='text/plain'){
@@ -3751,13 +4727,14 @@ function download(filename, text, type='text/plain'){
 function exportSave(){
   const m = currentManga();
   if(!m) return;
+  saveAutoSnapshot('Before export');
   m.lastExport = Date.now();
   save();
   const payload = {
     version: 4, kind: 'manga-counter-save',
     exportedAt: new Date().toISOString(),
     manga: {
-      title: m.title,
+      title: m.title, author: m.author, shelf: m.shelf, rating: m.rating, tags: m.tags, notes: m.notes,
       counters: m.counters, events: m.events, bookmarks: m.bookmarks,
       volume: m.volume, chapter: m.chapter, page: m.page,
       readingDirection: m.readingDirection
@@ -3788,7 +4765,8 @@ function checkBackupReminder(){
   lastBackupCheck = now;
   const m = currentManga();
   const banner = document.getElementById('backupBanner');
-  if(!banner || !m || !m.events.length) return;
+  if(!banner || !m || !m.events.length || state.backupIntervalDays === 0) return;
+  const intervalDays = Number(state.backupIntervalDays) || 3;
   const last = m.lastExport || 0;
   const newest = m.events.reduce((x, e) => Math.max(x, e.t), 0);
   if(newest <= last){ banner.classList.remove('show'); return; }
@@ -3796,7 +4774,7 @@ function checkBackupReminder(){
   const days = last ? Math.floor(age / 86400000) : null;
   let msg;
   if(!last) msg = `You have <b>${m.events.length}</b> counts but never exported.`;
-  else if(age >= 3 * 86400000) msg = `Last export <b>${days}d ago</b> — new counts.`;
+  else if(age >= intervalDays * 86400000) msg = `Last export <b>${days}d ago</b> — new counts.`;
   else { banner.classList.remove('show'); return; }
   banner.querySelector('.msg').innerHTML = msg;
   banner.classList.add('show');
@@ -3958,13 +4936,23 @@ function handleMainAction(e){
     if(act === 'favoriteManga'){ const mm=state.mangas.find(x=>x.id===btn.dataset.id); if(mm){mm.favorite=!mm.favorite;save();renderLibrary();} return; }
     if(act === 'toggleHideRead'){ libraryHideRead=!libraryHideRead;renderLibrary();return; }
     if(act === 'openManga'){ openManga(btn.dataset.id); return; }
+    if(act === 'editManga'){ openEditMangaModal(btn.dataset.id); return; }
     if(act === 'renameManga'){ renameManga(btn.dataset.id); return; }
     if(act === 'deleteManga'){ deleteManga(btn.dataset.id); return; }
+    if(act === 'syncDrive'){ syncDriveManga(btn.dataset.id); return; }
+    if(act === 'toggleDefaultDrive'){ toggleDefaultDriveVisibility(); return; }
+    if(act === 'enableDefaultDrive'){ enableOrOpenDefaultDrive(false, false); return; }
+    if(act === 'readDefaultDrive'){ enableOrOpenDefaultDrive(true, false); return; }
+    if(act === 'importSave'){ importSave(); return; }
+    if(act === 'saveSnapNow'){ saveAutoSnapshot('Manual snapshot'); renderStats(); showToastText('📌 Snapshot saved'); return; }
+    if(act === 'restoreSnap'){ restoreSnapshot(parseInt(btn.dataset.idx, 10)); return; }
+    if(act === 'delSnap'){ e.stopPropagation(); const mm = currentManga(); mm.snapshots.splice(parseInt(btn.dataset.idx, 10), 1); save(); renderStats(); return; }
+    if(act === 'jumpLoc'){ jumpToLoc(btn.dataset.v, btn.dataset.ch, btn.dataset.p); return; }
     if(act === 'exportSave'){ exportSave(); return; }
     if(act === 'exportCSV'){ exportCSV(); return; }
     if(act === 'resetCounts'){ resetCounts(); return; }
     if(act === 'dismissBanner'){ const b = document.getElementById('backupBanner'); if(b) b.classList.remove('show'); return; }
-    if(act === 'jumpBm'){ const mm = currentManga(); const b = mm.bookmarks[parseInt(btn.dataset.idx,10)]; if(b){ mm.volume=b.v; mm.chapter=b.ch; mm.page=b.p; save(); renderMain(); } return; }
+    if(act === 'jumpBm'){ const mm = currentManga(); const b = mm.bookmarks[parseInt(btn.dataset.idx,10)]; if(b){ mm.volume=b.v; mm.chapter=b.ch; mm.page=b.p; save(); openManga(mm.id); } return; }
     if(act === 'delBm'){ const mm = currentManga(); mm.bookmarks.splice(parseInt(btn.dataset.idx,10),1); save(); renderStats(); return; }
     if(act === 'openFolder'){ relinkFolder(btn.dataset.id); return; }
     if(act === 'grantFolder'){ grantFolderAccess(btn.dataset.id); return; }
@@ -4080,14 +5068,14 @@ function openTutorial(step=0){
   draw();
 }
 const HELP_SECTIONS = [
-  { id:'start', title:'🚀 Getting started', body:`<ul><li><b>Add manga</b> from the Library: link a folder (desktop Chrome / Edge) or upload CBZ / image files (works everywhere).</li><li>Name chapters like “Vol 1 Ch 3”, or keep one folder per chapter, so volumes and chapters are detected. You can edit them in the confirm step.</li><li>There is no upload size limit, but big imports take a while. Keep the tab open until saving finishes, and import a few volumes at a time if your phone runs low on memory.</li><li>Tap a card or <b>Continue</b> to read. Double-click a card on desktop to jump straight back in.</li></ul>` },
-  { id:'library', title:'📚 Library and cards', body:`<ul><li><b>Continue</b> opens the reader where you stopped.</li><li><b>Structure</b> is a dashboard for one manga: totals, progress, and every volume and chapter with covers, read status, pages, reading time and counts. Tap a chapter to read from it, use <b>Mark read</b> per chapter or per volume, and use the controls (Grid / List, cover size, order, All / Unread / Read, and which details to show) to make it your own. Your choices are remembered.</li><li><b>☆ / ★</b> marks a favorite. Favorites appear in a bar at the top.</li><li><b>Hide completed</b> hides manga you have finished.</li><li>The ring shows your progress. ⏱ is your total reading time for that manga.</li><li>Folder-linked manga: browsers forget folder access when you close the site. When you open the manga, allow access in the prompt. If the page says it needs access, tap <b>Tap to allow folder access</b>. Your progress, counters and chapter edits are kept. Only choose the folder again if it was moved or renamed. In Chrome, picking “Allow on every visit” (when offered) makes it stick.</li><li>The “Download manga from MangaDex” link goes to a separate third-party downloader, not MangaDex itself.</li></ul>` },
-  { id:'reader', title:'👆 Reading and gestures', body:`<ul><li><b>Turn pages:</b> tap or click the left / right side. In right-to-left manga (the default), tapping the <b>left</b> goes forward. You can switch direction in Stats.</li><li><b>Menus:</b> tap the middle to show or hide them.</li><li><b>Zoom on touch:</b> pinch, or double-tap the middle. Double-tap again to zoom out. While zoomed, side taps and swipes do not turn pages.</li><li><b>Zoom on PC:</b> hold <kbd>Ctrl</kbd> and scroll the mouse wheel (it zooms toward the cursor), use <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>, or the − ⤢ + buttons at the top. While zoomed in, scroll or drag to move around the page. In scroll (strip) mode, zoom changes the page width.</li><li><b>Fit:</b> the Fit button cycles Page, Width, Height and Original, saved per manga.</li><li><b>Jump:</b> the 📑 button opens a search for volumes and chapters. Long-press the page number to jump to a page.</li><li><b>🔖</b> bookmarks the page. <b>▶</b> is auto-play. <b>⛶</b> is fullscreen. <b>⚙</b> has reader settings (layout, double-page with cover offset, scroll mode, preload, greyscale, dimming).</li><li>If you reload, you will be asked whether to resume where you were.</li></ul>` },
-  { id:'counter', title:'🔢 Counters', body:`<ul><li>Counters track anything you like while you read, for example how often a character shows up.</li><li>In the reader, open <b>☰</b> to see counters. <b>Pin</b> a counter to get a quick chip in the reader.</li><li>Each count saves the volume, chapter and page. <b>Undo</b> (top bar) removes the last count.</li><li>Counters belong to one manga. In the Counter tab, <b>Copy counters from another manga</b> reuses names, tabs and keys from a series you already set up (counts are not copied).</li><li>On desktop, each counter has a key. Press it to add +1. <kbd>Shift</kbd>+key counts it as a cover appearance, <kbd>Alt</kbd>+key adds a note, <kbd>Alt</kbd>+<kbd>Shift</kbd>+key subtracts 1.</li></ul>` },
-  { id:'stats', title:'📊 Stats and reading time', body:`<ul><li><b>Reading time</b> is added up per chapter, then per volume, then per manga. For example five chapters of 5 minutes make a 25 minute volume.</li><li>Time only counts while you are in the reader, and a single page counts for at most 1 minute so leaving a page open does not inflate it.</li><li>Stats also shows volume summaries, totals, notes, bookmarks and your last 30 reading sessions.</li><li>Chapters count as read when you reach their last page. You can also mark chapters read from Structure.</li></ul>` },
-  { id:'keys', title:'⌨️ Keyboard shortcuts (reader)', body:`<ul><li><kbd>←</kbd> / <kbd>→</kbd> turn pages (direction follows reading order), <kbd>Space</kbd> next, <kbd>Shift</kbd>+<kbd>Space</kbd> previous</li><li><kbd>Home</kbd> / <kbd>End</kbd> first / last page of the chapter</li><li><kbd>F</kbd> fit mode, <kbd>J</kbd> jump menu, <kbd>S</kbd> settings, <kbd>B</kbd> bookmark, <kbd>D</kbd> counter drawer</li><li><kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd> zoom in / out / reset, <kbd>Ctrl</kbd> + mouse wheel zooms at the cursor</li><li><kbd>Esc</kbd> back to the library, <kbd>Backspace</kbd> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo the last count</li></ul>` },
-  { id:'install', title:'📲 Install as an app', body:`<ul><li><b>Android (Chrome):</b> open the ⋮ menu, then <b>Install app</b> (or <b>Add to Home screen</b>). It then opens full-screen from your home screen like a normal app. If a <b>📲 Install app</b> button shows at the top of this guide, you can use that too.</li><li><b>iPhone / iPad (Safari):</b> tap Share, then <b>Add to Home Screen</b>.</li><li><b>Desktop (Chrome / Edge):</b> use the install icon at the right of the address bar.</li><li>The app opens even without internet. Your library is stored in the browser, so it is the same data you see in the browser. Export a backup before installing, just to be safe.</li><li>When a new version is published, the app picks it up the next time you open it with internet.</li></ul>` },
-  { id:'data', title:'💾 Your data and backups', body:`<ul><li>Everything is stored in this browser (localStorage and IndexedDB). Nothing is uploaded anywhere.</li><li>Clearing site data, or using a different browser, means starting empty. <b>Export</b> a save from the Stats page regularly. CSV export is there too.</li><li>Uploaded files use browser storage, so a very large library can hit your browser's storage limit. Linked folders do not.</li><li>Themes are in the top bar (the colored squares).</li></ul>` }
+  { id:'start', title:'🚀 Getting started', body:`<ul><li><b>Default Live Manga (Google Drive):</b> Enable or hide the featured shared Google Drive series right from the Library with zero browser storage used, and tap <b>🔄 Sync</b> anytime to check for newly uploaded chapters.</li><li><b>Add manga</b> from the Library: link a folder (desktop Chrome / Edge), upload CBZ / image files (works everywhere), or paste any public Google Drive folder URL.</li><li>Name chapters like “Vol 1 Ch 3”, or keep one folder per chapter, so volumes and chapters are detected. You can edit them in the confirm step.</li><li>Tap a card or <b>Continue</b> to read. Double-click a card on desktop to jump straight back in.</li></ul>` },
+  { id:'library', title:'📚 Library and cards', body:`<ul><li>Search by title, author, tags, or notes; sort by Last Read, Title, Progress %, Reading Time, Counts, or Date Added; filter by Reading Shelves or #tags.</li><li><b>Edit</b> lets you customize title, author, shelf, star rating, tags, notes, and reset covers.</li><li><b>Structure</b> shows volumes and chapters with covers, read status, time, and lets you set any chapter page 1 as cover.</li><li><b>☁️ Default Manga</b> toggles visibility of the optional live-service Google Drive manga without using local storage.</li></ul>` },
+  { id:'reader', title:'👆 Reading and gestures', body:`<ul><li><b>Turn pages:</b> tap or click left/right side. In right-to-left manga (default), tapping <b>left</b> goes forward.</li><li><b>Menus:</b> tap the middle to show/hide menus. Double-tap middle or pinch to zoom.</li><li><b>✂ Crop Panel:</b> select any panel on a page, add a quick reaction note, save it to your Stats gallery, or download as PNG.</li><li><b>⚙ Settings:</b> switch single/double/vertical strip, auto-scroll speed, <b>Auto-trim white margins</b>, greyscale, and dim.</li></ul>` },
+  { id:'counter', title:'🔢 Counters', body:`<ul><li>Counters track anything you like while reading. Open <b>☰</b> in the reader to count or pin chips to the bottom bar.</li><li>On desktop, press a counter key for +1, <kbd>Shift</kbd>+key for cover, <kbd>Alt</kbd>+key for note, <kbd>Alt</kbd>+<kbd>Shift</kbd>+key for −1.</li></ul>` },
+  { id:'stats', title:'📊 Stats, streaks and charts', body:`<ul><li>Track your <b>reading streak</b>, daily pages/minutes goals, and 14-day activity bar strip.</li><li>View interactive <b>SVG charts</b> by volume or chapter, browse your <b>Counted Pages Gallery</b> and <b>Cropped Panel Snapshots</b>, and click any bar, note, or bookmark to jump straight back to that page.</li></ul>` },
+  { id:'keys', title:'⌨️ Keyboard shortcuts (reader)', body:`<ul><li><kbd>←</kbd> / <kbd>→</kbd> turn pages, <kbd>Space</kbd> next, <kbd>Shift</kbd>+<kbd>Space</kbd> previous, <kbd>Home</kbd> / <kbd>End</kbd> first/last page</li><li><kbd>F</kbd> fit mode, <kbd>J</kbd> jump menu, <kbd>S</kbd> settings, <kbd>B</kbd> bookmark, <kbd>D</kbd> counter drawer</li><li><kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd> zoom, <kbd>Esc</kbd> back to library, <kbd>Backspace</kbd> / <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</li></ul>` },
+  { id:'install', title:'📲 Install as an app', body:`<ul><li>Install via Chrome/Edge/Safari “Add to Home screen” or “Install app”. Works offline for local manga and cached pages.</li></ul>` },
+  { id:'data', title:'💾 Your data and backups', body:`<ul><li>Your counts, metadata, and uploaded manga live in browser storage; Google Drive manga streams without consuming storage.</li><li>Use <b>📥 Import backup</b>, <b>💾 Save counters JSON</b>, and local auto-snapshots on Stats to keep your progress safe.</li></ul>` }
 ];
 function openHelp(openId){
   const o = makeOverlay('helpModal','min(520px,94vw)');
