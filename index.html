@@ -3128,17 +3128,7 @@ async function getPageFile(m, ch, page){
     file = await idbGet(pathKey);
     if(!file) throw new Error('no-blob');
   } else if(m.sourceType === 'mangadex' || String(pathKey).startsWith('http://') || String(pathKey).startsWith('https://')){
-    try{
-      const resp = await fetch(pathKey, { mode: 'cors', referrerPolicy: 'no-referrer' });
-      const ct = resp.headers.get('content-type') || '';
-      if(resp.ok && (ct.startsWith('image/') || ct.includes('octet-stream'))){
-        file = await resp.blob();
-      } else {
-        throw new Error('use-direct-img');
-      }
-    }catch(_){
-      throw new Error('use-direct-img');
-    }
+    throw new Error('use-direct-img');
   } else if(m.sourceType === 'gdrive' || String(pathKey).startsWith('gdrive:')){
     if(driveBackendAvailable === false && !backendBaseUrl) throw new Error('use-direct-img');
     try{
