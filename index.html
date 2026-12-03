@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ErlanYomi">
 <title>ErlanYomi</title>
-<script src="/lib/driveParser.js"></script>
-<script src="/lib/analytics.js"></script>
+<script src="./lib/driveParser.js"></script>
+<script src="./lib/analytics.js"></script>
 <style>
   :root{
     --bg:#0e1015; --panel:#161a22; --panel2:#1d222c; --line:#2a3140;
@@ -682,18 +682,24 @@
               border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
   .shelf-chip:hover{color:var(--txt);border-color:var(--accent)}
   .shelf-chip.on{background:color-mix(in srgb,var(--accent) 18%,var(--panel));border-color:var(--accent);color:var(--accent)}
-  .drive-live-banner{
-    display:flex;align-items:center;gap:14px;flex-wrap:wrap;
-    background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,var(--panel)),var(--panel));
-    border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));
-    border-radius:14px;padding:12px 16px;margin-bottom:14px;
+  .drive-cat-bar{
+    background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 11%,var(--panel)),var(--panel));
+    border:1px solid color-mix(in srgb,var(--accent) 42%,var(--line));
+    border-radius:14px;padding:12px 14px;margin-bottom:14px;
   }
-  .drive-live-cover{width:48px;height:68px;border-radius:8px;object-fit:cover;background:var(--panel2);flex:0 0 auto;border:1px solid var(--line)}
-  .drive-live-info{flex:1;min-width:200px}
-  .drive-live-info .dl-title{font-weight:800;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .drive-live-info .dl-pill{font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--story) 18%,var(--panel2));color:var(--story);border:1px solid color-mix(in srgb,var(--story) 40%,transparent)}
-  .drive-live-info .dl-sub{font-size:12px;color:var(--dim);margin-top:3px}
-  .drive-live-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .drive-cat-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .drive-cat-title{font-weight:800;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .drive-cat-pill{font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--story) 18%,var(--panel2));color:var(--story);border:1px solid color-mix(in srgb,var(--story) 40%,transparent)}
+  .drive-cat-sub{font-size:11px;color:var(--dim)}
+  .drive-cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+  .drive-cat-card{display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:8px;min-width:0}
+  .drive-cat-card:hover{border-color:var(--accent)}
+  .drive-cat-cover{width:44px;height:64px;border-radius:7px;object-fit:cover;background:var(--panel);flex:0 0 auto;border:1px solid var(--line);display:grid;place-items:center;font-size:18px}
+  .drive-cat-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+  .drive-cat-name{font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .drive-cat-meta{font-size:11px;color:var(--dim)}
+  .drive-cat-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:3px}
+  .drive-cat-actions .btn{padding:4px 9px;font-size:11px;border-radius:7px}
   .manga-cover .badge.gdrive{background:rgba(16,135,117,.9)}
   .manga-meta-row{display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-size:10px;color:var(--dim)}
   .manga-tag{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:10px;color:var(--txt)}
@@ -948,6 +954,7 @@ function normalizeMangaFields(m){
   if(typeof m.notes !== 'string') m.notes = '';
   if(!Array.isArray(m.snapshots)) m.snapshots = [];
   if(m.driveFolderId === undefined) m.driveFolderId = null;
+  if(m.driveRootId === undefined) m.driveRootId = null;
   if(!m.driveSyncedAt) m.driveSyncedAt = 0;
   if(typeof m.isDefaultDrive !== 'boolean') m.isDefaultDrive = false;
   return m;
@@ -1035,6 +1042,8 @@ let lastSwipeTime = 0;
 let libraryUI = { query:'', shelf:'all', tag:'all', sortBy:'lastRead' };
 let statsUI = { chartMetric:'counts', chartGroup:'volume', chartCid:'all', galleryCid:'all' };
 let defaultDriveCache = { loading:false, error:null, manifest:null };
+let driveCatalogOpen = false;
+let driveBackendAvailable = null;
 
 function load(){
   try{
@@ -1430,21 +1439,55 @@ function recordDailyActivity({ pages = 0, timeMs = 0, counts = 0 }){
   state.dailyActivity[k] = cur;
 }
 
+function driveDirectImageUrl(key){
+  const id = String(key || '').replace(/^gdrive:/, '');
+  return `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w2400`;
+}
+
 function driveImageUrl(key){
   const id = String(key || '').replace(/^gdrive:/, '');
-  return `/api/drive-image/${encodeURIComponent(id)}`;
+  if(driveBackendAvailable === false) return driveDirectImageUrl(key);
+  return `./api/drive-image/${encodeURIComponent(id)}`;
 }
 
 async function fetchDriveMangaManifest(folderId = DEFAULT_DRIVE_FOLDER_ID, refresh = false){
-  const url = `/api/drive-manga?folderId=${encodeURIComponent(folderId)}${refresh ? '&refresh=1' : ''}`;
-  const res = await fetch(url);
-  const data = await res.json();
-  if(!res.ok || !data.ok) throw new Error(data.error || 'Could not load Google Drive folder');
-  return data;
+  const url = `./api/drive-manga?folderId=${encodeURIComponent(folderId)}${refresh ? '&refresh=1' : ''}`;
+  try{
+    const res = await fetch(url);
+    const ct = res.headers.get('content-type') || '';
+    if(res.ok && ct.includes('application/json')){
+      const data = await res.json();
+      if(data && data.ok){
+        driveBackendAvailable = true;
+        return data;
+      }
+      throw new Error(data?.error || 'Could not load Google Drive folder');
+    }
+    if(res.status === 404 || res.status === 405 || !ct.includes('application/json')){
+      driveBackendAvailable = false;
+    } else {
+      const errData = await res.json().catch(() => null);
+      throw new Error(errData?.error || `Drive API error (${res.status})`);
+    }
+  }catch(err){
+    if(driveBackendAvailable === true) throw err;
+    driveBackendAvailable = false;
+  }
+  if(folderId === DEFAULT_DRIVE_FOLDER_ID){
+    const catRes = await fetch(`./lib/default-drive-catalog.json${refresh ? '?t=' + Date.now() : ''}`);
+    if(!catRes.ok) throw new Error('Could not load built-in Drive catalog');
+    const catData = await catRes.json();
+    if(!catData || !Array.isArray(catData.mangas)) throw new Error('Invalid built-in Drive catalog');
+    return catData;
+  }
+  throw new Error('Live-scanning custom Google Drive links requires the Node server. The built-in Default Manga catalog still works directly here.');
 }
 
-function findDefaultDriveManga(){
-  return state.mangas.find(m => m.isDefaultDrive || (m.sourceType === 'gdrive' && m.driveFolderId === DEFAULT_DRIVE_FOLDER_ID)) || null;
+function findDriveSeriesManga(seriesFolderId, title){
+  return state.mangas.find(m =>
+    m.sourceType === 'gdrive' &&
+    ((seriesFolderId && m.driveFolderId === seriesFolderId) || (title && m.title === title))
+  ) || null;
 }
 
 function mergeDriveVolumesIntoManga(manga, series){
@@ -1481,57 +1524,62 @@ async function ensureDefaultDriveManifest(forceRefresh = false){
   }
 }
 
-async function enableOrOpenDefaultDrive(openReaderNow = false, forceRefresh = false){
-  showToastText('☁️ Loading Google Drive manga…');
-  const data = await ensureDefaultDriveManifest(forceRefresh);
+async function addOrOpenDriveSeries(seriesFolderId = '', openReaderNow = false){
+  let data = defaultDriveCache.manifest;
+  if(!data || !data.mangas?.length){
+    showToastText('☁️ Loading Google Drive catalog…');
+    data = await ensureDefaultDriveManifest(false);
+  }
   if(!data || !data.mangas || !data.mangas.length){
     await uiAlert(defaultDriveCache.error || 'Could not load the default Google Drive folder.');
     return;
   }
-  const series = data.mangas[0];
-  let m = findDefaultDriveManga();
+  const series = data.mangas.find(s => s.folderId === seriesFolderId) || data.mangas[0];
+  let m = findDriveSeriesManga(series.folderId, series.title);
+  let addedNow = false;
   if(!m){
-    m = emptyManga(series.title || 'Kimi ga shinu made koi wo shitai');
+    m = emptyManga(series.title || 'Google Drive Manga');
     m.sourceType = 'gdrive';
     m.isDefaultDrive = true;
-    m.driveFolderId = DEFAULT_DRIVE_FOLDER_ID;
+    m.driveFolderId = series.folderId || DEFAULT_DRIVE_FOLDER_ID;
+    m.driveRootId = DEFAULT_DRIVE_FOLDER_ID;
     m.folderName = series.title;
     m.coverKey = series.coverKey || null;
     mergeDriveVolumesIntoManga(m, series);
     state.mangas.unshift(m);
+    addedNow = true;
   } else {
+    if(!m.driveRootId) m.driveRootId = DEFAULT_DRIVE_FOLDER_ID;
     mergeDriveVolumesIntoManga(m, series);
   }
-  state.defaultDriveMode = 'added';
   state.currentMangaId = m.id;
   save();
-  if(openReaderNow) openManga(m.id);
-  else {
+  if(openReaderNow){
+    openManga(m.id);
+  } else {
     renderLibrary();
-    showToastText(forceRefresh ? '🔄 Synced latest chapters from Drive' : '☁️ Default Google Drive manga enabled');
+    showToastText(addedNow ? `☁️ Added "${series.title}" to Library (0 B saved locally)` : `✓ "${series.title}" updated in Library`);
   }
 }
 
-function toggleDefaultDriveVisibility(){
-  const existing = findDefaultDriveManga();
-  if(existing){
-    const hasUserData = existing.events.length > 0 || existing.bookmarks.length > 0 || (existing.snapshots && existing.snapshots.length > 0);
-    if(!hasUserData){
-      state.mangas = state.mangas.filter(x => x.id !== existing.id);
-      if(state.currentMangaId === existing.id) state.currentMangaId = state.mangas[0]?.id || null;
-    }
-    state.defaultDriveMode = 'hidden';
-    save();
-    renderLibrary();
-    showToastText('Default Drive manga hidden (bring back anytime via ☁️ Default Manga)');
-    return;
+function toggleDriveCatalog(){
+  driveCatalogOpen = !driveCatalogOpen;
+  if(driveCatalogOpen && !defaultDriveCache.manifest && !defaultDriveCache.loading){
+    ensureDefaultDriveManifest(false).then(() => {
+      if(state.view === 'library') renderLibrary();
+    });
   }
-  if(state.defaultDriveMode === 'hidden'){
-    state.defaultDriveMode = 'preview';
-    save();
-    renderLibrary();
-  } else {
-    enableOrOpenDefaultDrive(false, false);
+  renderLibrary();
+}
+
+async function refreshDriveCatalog(){
+  showToastText('🔄 Refreshing Drive catalog…');
+  await ensureDefaultDriveManifest(true);
+  if(state.view === 'library') renderLibrary();
+  if(defaultDriveCache.manifest?.mangas?.length){
+    showToastText(`☁️ Loaded ${defaultDriveCache.manifest.mangas.length} Drive manga`);
+  } else if(defaultDriveCache.error){
+    showToastText('⚠ ' + esc(defaultDriveCache.error));
   }
 }
 
@@ -1540,7 +1588,7 @@ async function syncDriveManga(id){
   if(!m || m.sourceType !== 'gdrive') return;
   showToastText('🔄 Checking Drive for new chapters…');
   try{
-    const targetFolder = m.driveFolderId || DEFAULT_DRIVE_FOLDER_ID;
+    const targetFolder = m.driveRootId || m.driveFolderId || DEFAULT_DRIVE_FOLDER_ID;
     const data = await fetchDriveMangaManifest(targetFolder, true);
     const match = (data.mangas || []).find(s => s.folderId === m.driveFolderId || s.title === m.title) || data.mangas?.[0];
     if(!match) throw new Error('Folder returned no chapters');
@@ -1559,7 +1607,7 @@ async function syncDriveManga(id){
 async function renderLibrary(){
   const est = await storageEstimate();
   const uploadedCount = state.mangas.filter(m => m.sourceType === 'uploaded').length;
-  const visibleMangas = state.mangas.filter(m => !(state.defaultDriveMode === 'hidden' && m.isDefaultDrive));
+  const visibleMangas = state.mangas.slice();
   const filteredMangas = ErlanAnalytics.filterAndSortLibrary(visibleMangas, {
     query: libraryUI.query,
     shelf: libraryUI.shelf,
@@ -1568,13 +1616,6 @@ async function renderLibrary(){
     hideCompleted: libraryHideRead
   });
   const allTags = [...new Set(visibleMangas.flatMap(m => Array.isArray(m.tags) ? m.tags : []))].sort();
-  const defInLib = findDefaultDriveManga();
-  const showFeaturedBanner = state.defaultDriveMode !== 'hidden' && !defInLib;
-  if(showFeaturedBanner && !defaultDriveCache.manifest && !defaultDriveCache.loading && !defaultDriveCache.error){
-    ensureDefaultDriveManifest(false).then(data => {
-      if(data && state.view === 'library') renderLibrary();
-    });
-  }
 
   const cards = filteredMangas.map(m => {
     const sub = `${m.events.length} counts · Vol ${m.volume} · Ch ${m.chapter} · p. ${m.page}`;
@@ -1588,7 +1629,7 @@ async function renderLibrary(){
               ? '<span class="badge uploaded">📦 uploaded</span>'
               : '<span class="badge missing">⚠ no files</span>'));
     const coverHTML = m.coverKey
-      ? `<img src="" data-cover="${esc(m.coverKey)}" data-mid="${m.id}" alt="">`
+      ? `<img src="" data-cover="${esc(m.coverKey)}" data-mid="${m.id}" alt="" referrerpolicy="no-referrer">`
       : `<div class="nofile">${m.sourceType === 'none'
           ? '⚠ No images linked'
           : 'No cover'}</div>`;
@@ -1612,7 +1653,7 @@ async function renderLibrary(){
         ${m.sourceType === 'gdrive'
           ? `<button class="secondary" data-act="syncDrive" data-id="${m.id}" title="Check Drive for new chapters">🔄 Sync</button>`
           : `<button class="secondary" data-act="favoriteManga" data-id="${m.id}" title="Favorite" aria-label="Favorite">${m.favorite ? "★" : "☆"}</button>`}
-        <button class="secondary" data-act="deleteManga" data-id="${m.id}" style="color:var(--danger)">${m.isDefaultDrive ? 'Hide' : 'Delete'}</button>
+        <button class="secondary" data-act="deleteManga" data-id="${m.id}" style="color:var(--danger)">${m.isDefaultDrive ? 'Remove' : 'Delete'}</button>
       </div>
     </div>`;
   }).join('');
@@ -1620,19 +1661,44 @@ async function renderLibrary(){
   const favs = visibleMangas.filter(m => m.favorite);
   const favBar = favs.length ? `<div class="lib-favbar"><b>★ Favorites</b>${favs.map(m=>`<button data-act="openManga" data-id="${m.id}">${esc(m.title)}</button>`).join('')}</div>` : '';
 
-  const previewSeries = defaultDriveCache.manifest?.mangas?.[0];
-  const liveBanner = showFeaturedBanner ? `
-    <div class="drive-live-banner">
-      ${previewSeries?.coverKey ? `<img class="drive-live-cover" src="${driveImageUrl(previewSeries.coverKey)}" alt="">` : '<div class="drive-live-cover" style="display:grid;place-items:center;font-size:20px">☁️</div>'}
-      <div class="drive-live-info">
-        <div class="dl-title">${esc(previewSeries ? previewSeries.title : 'Default Live Manga (Google Drive)')} <span class="dl-pill">☁️ Live Service · 0 B local storage</span></div>
-        <div class="dl-sub">${previewSeries ? `${previewSeries.volumes.length} volumes · ${previewSeries.volumes.reduce((s,v)=>s+v.chapters.length,0)} chapters · ${previewSeries.totalPages} pages streamed from Google Drive` : (defaultDriveCache.error ? 'Could not reach Google Drive (' + esc(defaultDriveCache.error) + ')' : 'Ready to stream directly from the shared Google Drive folder without using your browser storage.')}</div>
+  const driveMangas = defaultDriveCache.manifest?.mangas || [];
+  const driveCatalogCards = driveMangas.map(series => {
+    const chCount = (series.volumes || []).reduce((s, v) => s + (v.chapters ? v.chapters.length : 0), 0);
+    const inLib = findDriveSeriesManga(series.folderId, series.title);
+    const coverHtml = series.coverKey
+      ? `<img class="drive-cat-cover" src="${driveImageUrl(series.coverKey)}" data-fallback="${driveDirectImageUrl(series.coverKey)}" onerror="if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback;}" referrerpolicy="no-referrer" alt="">`
+      : `<div class="drive-cat-cover">☁️</div>`;
+    return `<div class="drive-cat-card">
+      ${coverHtml}
+      <div class="drive-cat-info">
+        <div class="drive-cat-name" title="${esc(series.title)}">${esc(series.title)}</div>
+        <div class="drive-cat-meta">${series.volumes.length} vol · ${chCount} ch · ${series.totalPages} pages</div>
+        <div class="drive-cat-actions">
+          <button class="btn primary" data-act="readDriveSeries" data-folder-id="${esc(series.folderId)}">▶ Read</button>
+          ${inLib
+            ? `<button class="btn" data-act="openManga" data-id="${esc(inLib.id)}">✓ Added</button>`
+            : `<button class="btn" data-act="addDriveSeries" data-folder-id="${esc(series.folderId)}">+ Add</button>`}
+        </div>
       </div>
-      <div class="drive-live-actions">
-        <button class="btn primary" data-act="readDefaultDrive">▶ Read now</button>
-        <button class="btn" data-act="enableDefaultDrive">+ Add to library</button>
-        <button class="btn" data-act="toggleDefaultDrive" title="Hide default manga banner">Hide</button>
+    </div>`;
+  }).join('');
+
+  const driveCatalogBar = driveCatalogOpen ? `
+    <div class="drive-cat-bar" id="driveCatalogBar">
+      <div class="drive-cat-head">
+        <div>
+          <div class="drive-cat-title">☁️ Default Manga Catalog <span class="drive-cat-pill">Google Drive · 0 B local storage</span></div>
+          <div class="drive-cat-sub">Pages load on demand as you read without filling browser storage.</div>
+        </div>
+        <span class="grow" style="flex:1"></span>
+        <button class="btn" style="padding:5px 10px;font-size:12px" data-act="refreshDriveCatalog">🔄 Refresh</button>
+        <button class="btn" style="padding:5px 10px;font-size:12px" data-act="closeDriveCatalog" aria-label="Close catalog">✕ Close</button>
       </div>
+      ${defaultDriveCache.loading && !driveMangas.length
+        ? `<div class="dim" style="font-size:12px;padding:6px 0">Scanning Google Drive folder…</div>`
+        : (driveMangas.length
+            ? `<div class="drive-cat-grid">${driveCatalogCards}</div>`
+            : `<div class="dim" style="font-size:12px;padding:6px 0">${defaultDriveCache.error ? '⚠ ' + esc(defaultDriveCache.error) : 'No readable manga folders found.'}</div>`)}
     </div>` : '';
 
   const shelfChips = [['all','All'],['reading','Reading'],['completed','Completed'],['plan','Plan to Read'],['hold','On Hold'],['rereading','Re-reading']]
@@ -1644,7 +1710,7 @@ async function renderLibrary(){
         <h2>Library</h2>
         <a class="mangadex-helper" href="https://manga.danbulant.eu" target="_blank" rel="noopener noreferrer">Download manga from MangaDex →</a>
       </div>
-      <button class="btn${state.defaultDriveMode !== 'hidden' ? ' primary' : ''}" id="defaultDriveBtn" data-act="toggleDefaultDrive" title="Show, hide, or enable the default Google Drive manga">${defInLib && state.defaultDriveMode !== 'hidden' ? '☁️ Default Manga: On' : (state.defaultDriveMode === 'hidden' ? '☁️ Show Default Manga' : '☁️ Default Manga')}</button>
+      <button class="btn${driveCatalogOpen ? ' primary' : ''}" id="defaultDriveBtn" data-act="toggleDriveCatalog" title="Open or close the Google Drive Default Manga catalog">☁️ Default Manga${driveMangas.length ? ` (${driveMangas.length})` : ''}</button>
       <button class="btn" data-act="importSave">📥 Import backup</button>
       <button class="btn" data-act="toggleHideRead">${libraryHideRead ? 'Show completed' : 'Hide completed'}</button>
       <span class="grow"></span>
@@ -1654,7 +1720,7 @@ async function renderLibrary(){
         <div class="bar"><div style="width:${est.quota ? Math.min(100, (est.used/est.quota)*100) : 0}%"></div></div>
       </div>
     </div>
-    ${liveBanner}
+    ${driveCatalogBar}
     ${favBar}
     <div class="lib-toolbar">
       <input class="lib-search" id="libSearch" type="search" placeholder="Search title, author, tags…" value="${esc(libraryUI.query)}">
@@ -1704,6 +1770,12 @@ async function renderLibrary(){
       const m = state.mangas.find(x => x.id === img.dataset.mid);
       if(!m) return;
       if(m.sourceType === 'gdrive' || String(key).startsWith('gdrive:')){
+        const directUrl = driveDirectImageUrl(key);
+        img.referrerPolicy = 'no-referrer';
+        img.onerror = () => {
+          img.onerror = null;
+          if(img.src !== directUrl) img.src = directUrl;
+        };
         img.src = driveImageUrl(key);
       } else if(m.sourceType === 'uploaded'){
         const blob = await idbGet(key);
@@ -2099,7 +2171,20 @@ function openStructure(id){
       const v=Number(en.target.dataset.v),c=Number(en.target.dataset.c),k=`${v}:${c}`;
       const cc=m.volumes.find(x=>x.num===v)?.chapters.find(x=>x.num===c);
       if(!cc||!cc.keys?.[0])return;
-      if(!urls[k]){const file=await getPageFile(m,cc,1);urls[k]=URL.createObjectURL(file);}
+      if(!urls[k]){
+        if((m.sourceType==='gdrive'||String(cc.keys[0]).startsWith('gdrive:'))&&driveBackendAvailable===false){
+          urls[k]=driveDirectImageUrl(cc.keys[0]);
+        } else {
+          try{
+            const file=await getPageFile(m,cc,1);
+            urls[k]=URL.createObjectURL(file);
+          }catch(err){
+            if(err&&err.message==='use-direct-img') urls[k]=driveDirectImageUrl(cc.keys[0]);
+            else throw err;
+          }
+        }
+      }
+      en.target.referrerPolicy='no-referrer';
       en.target.src=urls[k];
     }catch(e){}
   }),{root:box,rootMargin:'160px'});
@@ -2435,7 +2520,7 @@ function renderStats(){
         </select>
       </label>
       <button class="btn danger" data-act="resetCounts">Reset counts</button>
-      <button class="btn danger" data-act="deleteManga" data-id="${m.id}">${m.isDefaultDrive ? 'Hide default manga' : 'Delete manga'}</button>
+      <button class="btn danger" data-act="deleteManga" data-id="${m.id}">${m.isDefaultDrive ? 'Remove from library' : 'Delete manga'}</button>
     </div>
     ${snapListHTML}`;
 
@@ -2467,6 +2552,12 @@ function renderStats(){
         const chObj = m.volumes.find(x => x.num === v)?.chapters.find(x => x.num === chNum);
         if(!chObj) return;
         if(m.sourceType === 'gdrive' && chObj.keys?.[p - 1]){
+          const dUrl = driveDirectImageUrl(chObj.keys[p - 1]);
+          en.target.referrerPolicy = 'no-referrer';
+          en.target.onerror = () => {
+            en.target.onerror = null;
+            if(en.target.src !== dUrl) en.target.src = dUrl;
+          };
           en.target.src = driveImageUrl(chObj.keys[p - 1]);
         } else {
           const f = await getPageFile(m, chObj, p);
@@ -2727,9 +2818,28 @@ async function getPageFile(m, ch, page){
     file = await idbGet(pathKey);
     if(!file) throw new Error('no-blob');
   } else if(m.sourceType === 'gdrive' || String(pathKey).startsWith('gdrive:')){
-    const resp = await fetch(driveImageUrl(pathKey));
-    if(!resp.ok) throw new Error('no-drive');
-    file = await resp.blob();
+    if(driveBackendAvailable === false) throw new Error('use-direct-img');
+    try{
+      const resp = await fetch(driveImageUrl(pathKey));
+      const ct = resp.headers.get('content-type') || '';
+      if(resp.ok && (ct.startsWith('image/') || ct.includes('octet-stream'))){
+        driveBackendAvailable = true;
+        file = await resp.blob();
+      } else {
+        if(resp.status === 404 || resp.status === 405 || ct.includes('text/html')){
+          driveBackendAvailable = false;
+          throw new Error('use-direct-img');
+        }
+        throw new Error('no-drive');
+      }
+    }catch(err){
+      if(err && err.message === 'no-drive') throw err;
+      if(driveBackendAvailable !== true){
+        driveBackendAvailable = false;
+        throw new Error('use-direct-img');
+      }
+      throw new Error('no-drive');
+    }
   } else throw new Error('no-source');
   while(pageCache.size >= maxCacheSize()){
     const firstKey = pageCache.keys().next().value;
@@ -2737,6 +2847,23 @@ async function getPageFile(m, ch, page){
   }
   pageCache.set(key, file);
   return file;
+}
+async function getPageRenderable(m, ch, page){
+  const pathKey = ch.keys ? ch.keys[page - 1] : null;
+  if(!pathKey) throw new Error('no-key');
+  const isDrive = m.sourceType === 'gdrive' || String(pathKey).startsWith('gdrive:');
+  if(isDrive && driveBackendAvailable === false){
+    return { url: driveDirectImageUrl(pathKey), isDirect: true };
+  }
+  try{
+    const blob = await getPageFile(m, ch, page);
+    return { blob, isDirect: false };
+  }catch(err){
+    if(isDrive && err && err.message === 'use-direct-img'){
+      return { url: driveDirectImageUrl(pathKey), isDirect: true };
+    }
+    throw err;
+  }
 }
 async function maybeTrimPageBlob(cacheKey, blob){
   if(!rs.autoTrim || !blob) return blob;
@@ -2793,6 +2920,13 @@ function prefetchAround(m, ch, page){
                             : [page + 1, page - 1, page + 2];
   for(const p of around){
     if(p < 1 || p > n) continue;
+    const pathKey = ch.keys ? ch.keys[p - 1] : null;
+    if((m.sourceType === 'gdrive' || String(pathKey || '').startsWith('gdrive:')) && driveBackendAvailable === false){
+      const pre = new Image();
+      pre.referrerPolicy = 'no-referrer';
+      pre.src = driveDirectImageUrl(pathKey);
+      continue;
+    }
     const key = pageCacheKey(m, ch, p);
     if(!key || pageCache.has(key)) continue;
     getPageFile(m, ch, p).catch(() => {});
@@ -2898,27 +3032,41 @@ async function loadCurrentPage(){
   const rtl = m.readingDirection !== 'ltr';
   let pages = spreadPagesFor(m, ch, m.page, total);
   try{
-    const rawFiles = await Promise.all(pages.map(p => getPageFile(m, ch, p)));
-    const files = rs.autoTrim
-      ? await Promise.all(rawFiles.map((f, idx) => maybeTrimPageBlob(pageCacheKey(m, ch, pages[idx]) || (m.id + '|' + pages[idx]), f)))
-      : rawFiles;
-    if(token !== currentPageLoadToken) return;
-    let urls = files.map(f => URL.createObjectURL(f));
-    let imgs = urls.map(u => { const i = new Image(); i.src = u; i.alt = ''; i.draggable = false; return i; });
+    const items = await Promise.all(pages.map(p => getPageRenderable(m, ch, p)));
+    const blobUrlsToRevoke = [];
+    const resolvedUrls = await Promise.all(items.map(async (item, idx) => {
+      if(item.isDirect) return { url: item.url, isDirect: true };
+      const finalBlob = rs.autoTrim
+        ? await maybeTrimPageBlob(pageCacheKey(m, ch, pages[idx]) || (m.id + '|' + pages[idx]), item.blob)
+        : item.blob;
+      const objUrl = URL.createObjectURL(finalBlob);
+      blobUrlsToRevoke.push(objUrl);
+      return { url: objUrl, isDirect: false };
+    }));
+    if(token !== currentPageLoadToken){ blobUrlsToRevoke.forEach(u => URL.revokeObjectURL(u)); return; }
+    let imgs = resolvedUrls.map(entry => {
+      const i = new Image();
+      if(entry.isDirect) i.referrerPolicy = 'no-referrer';
+      i.src = entry.url;
+      i.alt = '';
+      i.draggable = false;
+      return i;
+    });
     await Promise.all(imgs.map(i => i.decode().catch(() => {})));
-    if(token !== currentPageLoadToken){ urls.forEach(u => URL.revokeObjectURL(u)); return; }
+    if(token !== currentPageLoadToken){ blobUrlsToRevoke.forEach(u => URL.revokeObjectURL(u)); return; }
     imgs.forEach((i, idx) => {
       const k = pageCacheKey(m, ch, pages[idx]);
       if(k && i.naturalWidth) pageDims.set(k, i.naturalWidth > i.naturalHeight);
     });
+    let urls = resolvedUrls.map(e => e.url);
     if(pages.length > 1 && imgs.some(i => i.naturalWidth > i.naturalHeight)){
-      URL.revokeObjectURL(urls[1]);
+      if(!resolvedUrls[1].isDirect) URL.revokeObjectURL(urls[1]);
       pages = [pages[0]]; urls = [urls[0]]; imgs = [imgs[0]];
     }
     const w = document.createElement('div');
     w.className = 'fs-spread' + (imgs.length > 1 ? ' double' : '') + (imgs.length > 1 && rtl ? ' rtl' : '');
     imgs.forEach(i => w.appendChild(i));
-    w._urls = urls;
+    w._urls = blobUrlsToRevoke.filter(u => urls.includes(u));
     if(empty) empty.style.display = 'none';
     const old = currentDisplayImg;
     stage.querySelectorAll('.fs-spread').forEach(x => { if(x !== old) disposeSpread(x); });
@@ -3097,15 +3245,19 @@ function renderStrip(m, ch){
     if(st.loaded.has(i) || st.loading.has(i) || i < 1 || i > total) return;
     st.loading.add(i);
     try{
-      const rawFile = await getPageFile(m, ch, i);
-      const file = rs.autoTrim ? await maybeTrimPageBlob(pageCacheKey(m, ch, i) || (m.id + '|' + i), rawFile) : rawFile;
-      if(stripState !== st) return;
-      const url = URL.createObjectURL(file);
+      const item = await getPageRenderable(m, ch, i);
+      let url = item.url;
+      if(!item.isDirect){
+        const file = rs.autoTrim ? await maybeTrimPageBlob(pageCacheKey(m, ch, i) || (m.id + '|' + i), item.blob) : item.blob;
+        if(stripState !== st) return;
+        url = URL.createObjectURL(file);
+      } else if(stripState !== st) return;
       const img = new Image();
+      if(item.isDirect) img.referrerPolicy = 'no-referrer';
       img.alt = ''; img.draggable = false; img.src = url;
       try{ await img.decode(); }catch(e){}
-      if(stripState !== st){ URL.revokeObjectURL(url); return; }
-      st.urls.push(url);
+      if(stripState !== st){ if(!item.isDirect) URL.revokeObjectURL(url); return; }
+      if(!item.isDirect) st.urls.push(url);
       placeStripImage(st, i, img);
       st.loaded.add(i);
     }catch(err){
@@ -3742,7 +3894,14 @@ async function openCropModal(){
   if(!m || !ch){ showToastText('No page loaded to crop'); return; }
   let blob;
   try{ blob = await getPageFile(m, ch, m.page); }
-  catch(e){ showToastText(errMsg(e)); return; }
+  catch(e){
+    if(e && e.message === 'use-direct-img'){
+      await uiAlert('Panel cropping needs local/uploaded files or the Node server (browsers restrict pixel-cropping cross-origin Drive images on static hosting).', 'Crop unavailable');
+    } else {
+      showToastText(errMsg(e));
+    }
+    return;
+  }
   const bmp = await createImageBitmap(blob);
   const url = URL.createObjectURL(blob);
   const o = makeOverlay('cropModal', 'min(640px,95vw)');
@@ -3975,7 +4134,8 @@ async function pickDriveFolderAndBuildDraft(){
     }
     draft = {
       kind: 'gdrive',
-      driveFolderId: folderId,
+      driveRootId: folderId,
+      driveFolderId: series.folderId || folderId,
       isDefaultDrive: folderId === DEFAULT_DRIVE_FOLDER_ID,
       title: series.title || 'Google Drive Manga',
       volumes: series.volumes,
@@ -4324,6 +4484,7 @@ async function saveReorg(){
   if(draft.kind === 'gdrive'){
     manga.sourceType = 'gdrive';
     manga.driveFolderId = draft.driveFolderId;
+    manga.driveRootId = draft.driveRootId || draft.driveFolderId || null;
     manga.isDefaultDrive = !!draft.isDefaultDrive;
     manga.driveSyncedAt = Date.now();
     manga.folderName = titleInput;
@@ -4537,7 +4698,14 @@ async function deleteManga(id){
   const m = state.mangas.find(x => x.id === id);
   if(!m) return;
   if(m.isDefaultDrive){
-    toggleDefaultDriveVisibility();
+    const hasUserData = m.events.length > 0 || m.bookmarks.length > 0 || (m.snapshots && m.snapshots.length > 0);
+    if(hasUserData && !(await uiConfirm(`Remove "${m.title}" from your library? Its counters and notes on this entry will be removed (you can re-add the manga anytime from ☁️ Default Manga).`, 'Remove manga', true))) return;
+    state.mangas = state.mangas.filter(x => x.id !== id);
+    if(state.currentMangaId === id) state.currentMangaId = state.mangas[0]?.id || null;
+    save();
+    if(state.view === 'reader') setView('library');
+    else renderMain();
+    showToastText('Removed from library — open ☁️ Default Manga anytime');
     return;
   }
   if(!(await uiConfirm(`Delete "${m.title}"? Counters, notes, bookmarks all removed.`, 'Delete manga', true))) return;
@@ -4940,9 +5108,11 @@ function handleMainAction(e){
     if(act === 'renameManga'){ renameManga(btn.dataset.id); return; }
     if(act === 'deleteManga'){ deleteManga(btn.dataset.id); return; }
     if(act === 'syncDrive'){ syncDriveManga(btn.dataset.id); return; }
-    if(act === 'toggleDefaultDrive'){ toggleDefaultDriveVisibility(); return; }
-    if(act === 'enableDefaultDrive'){ enableOrOpenDefaultDrive(false, false); return; }
-    if(act === 'readDefaultDrive'){ enableOrOpenDefaultDrive(true, false); return; }
+    if(act === 'toggleDriveCatalog'){ toggleDriveCatalog(); return; }
+    if(act === 'refreshDriveCatalog'){ refreshDriveCatalog(); return; }
+    if(act === 'closeDriveCatalog'){ driveCatalogOpen = false; renderLibrary(); return; }
+    if(act === 'addDriveSeries'){ addOrOpenDriveSeries(btn.dataset.folderId, false); return; }
+    if(act === 'readDriveSeries'){ addOrOpenDriveSeries(btn.dataset.folderId, true); return; }
     if(act === 'importSave'){ importSave(); return; }
     if(act === 'saveSnapNow'){ saveAutoSnapshot('Manual snapshot'); renderStats(); showToastText('📌 Snapshot saved'); return; }
     if(act === 'restoreSnap'){ restoreSnapshot(parseInt(btn.dataset.idx, 10)); return; }

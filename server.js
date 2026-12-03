@@ -126,10 +126,15 @@ async function crawlDriveRoot(folderId) {
     const one = await crawlSingleSeries('Google Drive Manga', folderId);
     if (one.volumes.length) mangas.push(one);
   } else {
-    for (const series of rootFolders) {
-      const crawled = await crawlSingleSeries(series.title, series.id);
-      if (crawled.volumes.length) mangas.push(crawled);
-    }
+    const crawledList = new Array(rootFolders.length);
+    await runPool(rootFolders, 3, async (series, i) => {
+      try {
+        crawledList[i] = await crawlSingleSeries(series.title, series.id);
+      } catch (err) {
+        console.warn(`Skipping Drive subfolder "${series.title}":`, err.message);
+      }
+    });
+    mangas = crawledList.filter(c => c && c.volumes && c.volumes.length);
   }
   return {
     ok: true,

@@ -1,7 +1,7 @@
 /* ErlanYomi service worker: lets the app install and open offline.
    Network first for the page itself, so updates always arrive when online. */
-const CACHE = 'erlanyomi-shell-v2';
-const SHELL = ['./', './index.html', './lib/driveParser.js', './lib/analytics.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'erlanyomi-shell-v3';
+const SHELL = ['./', './index.html', './lib/driveParser.js', './lib/analytics.js', './lib/default-drive-catalog.json', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))));
@@ -15,7 +15,7 @@ self.addEventListener('fetch', e => {
   if(req.method !== 'GET') return;
   const url = new URL(req.url);
   if(url.origin !== location.origin) return;
-  if(url.pathname.startsWith('/api/')) return;
+  if(url.pathname.includes('/api/')) return;
   if(req.mode === 'navigate'){
     e.respondWith(fetch(req).then(res => {
       const copy = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', copy)); return res;
