@@ -194,4 +194,33 @@ test('mangadexParser expands Spanish, summarizes feed languages, and validates a
   assert.equal(mangadexParser.isAllowedAtHomeUrl('https://evil.example.com/data-saver/abc/1.jpg'), false);
 });
 
+test('mangadexParser picks clean descriptions and sorts genre/theme tags', () => {
+  const desc = mangadexParser.pickDescription({
+    en: '**bold** story with [a link](https://example.com)\r\nand line 2',
+    ja: '日本語'
+  });
+  assert.equal(desc, 'bold story with a link\nand line 2');
+  assert.equal(mangadexParser.pickDescription({ ja: 'Only JP' }), 'Only JP');
+  assert.equal(mangadexParser.pickDescription(null), '');
+
+  const tags = mangadexParser.extractTags({
+    attributes: {
+      tags: [
+        { id: 't-fmt', attributes: { name: { en: 'Long Strip' }, group: 'format' } },
+        { id: 't-cnt', attributes: { name: { en: 'Gore' }, group: 'content' } },
+        { id: 't-gen', attributes: { name: { en: 'Yuri' }, group: 'genre' } },
+        { id: 't-thm', attributes: { name: { en: 'School Life' }, group: 'theme' } },
+        { id: 't-empty', attributes: { name: {}, group: 'genre' } }
+      ]
+    }
+  });
+  assert.deepEqual(tags, [
+    { id: 't-gen', name: 'Yuri', group: 'genre' },
+    { id: 't-thm', name: 'School Life', group: 'theme' },
+    { id: 't-fmt', name: 'Long Strip', group: 'format' },
+    { id: 't-cnt', name: 'Gore', group: 'content' }
+  ]);
+});
+
+
 

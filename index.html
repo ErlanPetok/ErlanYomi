@@ -506,8 +506,8 @@
   .fs-btn#fsPlay{min-width:46px; font-size:18px}
   .fs-btn#fsJump{max-width:46vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   @media (max-width:640px){
-    .fs-chrome.top{flex-wrap:wrap}
-    .fs-top-left{flex:1 1 100%}
+    .fs-chrome.top{flex-wrap:wrap; align-items:center}
+    .fs-top-left{flex:1 1 calc(100% - 50px)}
     .fs-top-right{width:100%; justify-content:flex-end}
   }
 
@@ -606,12 +606,13 @@
     font-size:11px; line-height:1.3; text-decoration:none; white-space:normal}
   .mangadex-helper:hover{opacity:1; color:var(--txt); text-decoration:underline}
   .lib-title-wrap{display:flex; flex-direction:column; align-items:flex-start; min-width:0}
-  /* Keep the five manga actions readable on narrow library cards. */
-  .manga-actions{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; padding:0 11px 11px}
-  .manga-actions button{min-width:0; width:100%; min-height:29px; padding:5px 3px; font-size:10px;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none}
-  .manga-actions button:first-child{grid-column:1 / -1}
-  @media(max-width:600px){.manga-actions{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); flex-wrap:initial}}
+  /* Keep library card actions tidy on one compact row. */
+  .manga-actions{display:flex; gap:5px; padding:0 11px 11px; align-items:center}
+  .manga-actions button{min-width:0; min-height:31px; padding:5px 7px; font-size:11px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:0 0 auto}
+  .manga-actions button:first-child{flex:1 1 auto}
+  @media(max-width:600px){.manga-actions{display:flex; flex-wrap:nowrap}}
+  @media(max-width:720px){.fs-deskonly{display:none !important}}
   .jm-now{font-size:12px; color:var(--dim)}
   .jm-now b{color:var(--txt)}
   .jm-chips{display:flex; gap:6px; overflow-x:auto; padding-bottom:4px}
@@ -692,17 +693,27 @@
   .drive-cat-title{font-weight:800;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .drive-cat-pill{font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--story) 18%,var(--panel2));color:var(--story);border:1px solid color-mix(in srgb,var(--story) 40%,transparent)}
   .drive-cat-sub{font-size:11px;color:var(--dim)}
-  .drive-cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
-  .drive-cat-card{display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:8px;min-width:0}
+  .drive-cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:10px}
+  .drive-cat-card{display:flex;gap:11px;align-items:stretch;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:9px;min-width:0;cursor:pointer;transition:border-color .15s,transform .12s}
   .drive-cat-card:hover{border-color:var(--accent)}
-  .drive-cat-cover{width:44px;height:64px;border-radius:7px;object-fit:cover;background:var(--panel);flex:0 0 auto;border:1px solid var(--line);display:grid;place-items:center;font-size:18px}
-  .drive-cat-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
-  .drive-cat-name{font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .drive-cat-cover{width:58px;height:86px;border-radius:7px;object-fit:cover;background:var(--panel);flex:0 0 auto;border:1px solid var(--line);display:grid;place-items:center;font-size:20px}
+  .drive-cat-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+  .drive-cat-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+  .drive-cat-name{font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  .drive-cat-pill-mini{font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--dim);white-space:nowrap;flex:0 0 auto}
   .drive-cat-meta{font-size:11px;color:var(--dim)}
-  .drive-cat-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:3px}
+  .online-desc-snip{font-size:11px;color:var(--dim);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .online-genre-row{display:flex;gap:4px;flex-wrap:wrap;margin-top:1px}
+  .online-genre-chip{font-size:10px;font-weight:600;padding:1px 6px;border-radius:6px;background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));color:var(--txt);cursor:pointer}
+  .online-genre-chip:hover{border-color:var(--accent);color:var(--accent)}
+  .drive-cat-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:3px}
   .drive-cat-actions .btn{padding:4px 9px;font-size:11px;border-radius:7px}
   .online-search-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
-  .online-search-row .lib-search{min-width:160px;padding:7px 11px;font-size:13px}
+  .online-search-row .lib-search{flex:1;min-width:160px;padding:7px 11px;font-size:13px}
+  .online-preview-head{display:flex;gap:14px;align-items:flex-start}
+  .online-preview-cover{width:110px;height:160px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:var(--panel2);flex:0 0 auto}
+  .online-preview-meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+  .online-preview-desc{font-size:12.5px;line-height:1.55;color:var(--txt);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;max-height:30vh;overflow:auto;white-space:pre-line}
   .online-backend-box{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12px;display:flex;flex-direction:column;gap:8px}
   .online-backend-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .online-backend-row input{flex:1;min-width:180px;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 10px;font:inherit;font-size:12px;outline:none}
@@ -766,6 +777,7 @@
   <div class="topright">
     <div class="theme-picker" id="themePicker"></div>
     <button class="btn" id="undoBtn" title="Undo last count">↶ Undo</button>
+    <button class="btn" id="appUpdateBtn" title="Sync to latest website update and reload">⟳ Sync</button>
     <button class="btn" id="helpBtn" title="Help &amp; guide" aria-label="Help and guide">?</button>
   </div>
 </header>
@@ -1058,7 +1070,7 @@ let driveBackendAvailable = null;
 const BACKEND_URL_KEY = 'erlanyomi.backendUrl';
 let backendBaseUrl = (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '');
 let onlineCatalogOpen = false;
-let onlineCatalog = { loading:false, error:null, query:'', lang:'en', items:[], unavailable:[], backendMissing:false };
+let onlineCatalog = { loading:false, error:null, query:'', lang:'en', tag:'', tags:[], tagsLoading:false, items:[], unavailable:[], backendMissing:false };
 const mdPendingChapters = new Map();
 const MD_LANG_LABELS = {
   en:'English', ja:'Japanese', es:'Spanish', 'es-la':'Spanish (LA)',
@@ -1375,7 +1387,7 @@ function parseChapterFolder(name){
 }
 
 /* Navigation */
-function setView(v){
+function setView(v, opts = {}){
   if(v !== 'reader'){
     finishSession();
     const fs = document.getElementById('fsReader');
@@ -1386,12 +1398,47 @@ function setView(v){
   }
   state.view = v;
   save();
+  if(v === 'reader' && !opts.fromPopstate){
+    try{
+      if(!history.state || history.state.erlanyomiView !== 'reader'){
+        history.pushState({ erlanyomiView: 'reader' }, '');
+      }
+    }catch(_){}
+  }
   document.body.classList.toggle('reading', v === 'reader');
   document.getElementById('topnav').style.display = v === 'reader' ? 'none' : '';
   renderTopTabs();
   renderSubbar();
   renderMain();
 }
+function exitToLibrary(){
+  if(state.view === 'reader'){
+    try{
+      if(history.state && history.state.erlanyomiView === 'reader'){
+        history.back();
+        setTimeout(() => {
+          if(state.view === 'reader') setView('library', { fromPopstate: true });
+        }, 120);
+        return;
+      }
+    }catch(_){}
+  }
+  setView('library', { fromPopstate: true });
+}
+window.addEventListener('popstate', () => {
+  const openOverlays = [...document.querySelectorAll('.modal-overlay.show')];
+  if(openOverlays.length){
+    const top = openOverlays[openOverlays.length - 1];
+    if(top.id === 'addModal') closeAddModal();
+    else if(top.id === 'reorgModal') closeReorgModal();
+    else if(top.id === 'noteModal') closeNoteModal();
+    else if(top.id === 'tourModal') closeTutorial();
+    else top.remove();
+  }
+  if(state.view === 'reader'){
+    setView('library', { fromPopstate: true });
+  }
+});
 function renderTopTabs(){
   document.querySelectorAll('.viewtab').forEach(b => {
     b.classList.toggle('active', b.dataset.view === state.view);
@@ -1606,6 +1653,10 @@ function mergeOnlineVolumesIntoManga(manga, payload){
   }
   if(payload.manga?.coverUrl) manga.mdCoverUrl = payload.manga.coverUrl;
   if(payload.manga?.author && !manga.author) manga.author = payload.manga.author;
+  if(payload.manga?.description && !manga.synopsis) manga.synopsis = payload.manga.description;
+  if(Array.isArray(payload.manga?.genres) && payload.manga.genres.length && (!Array.isArray(manga.tags) || !manga.tags.length)){
+    manga.tags = payload.manga.genres.slice(0, 4);
+  }
   manga.mdSyncedAt = Date.now();
   fixStartPosition(manga);
 }
@@ -1687,6 +1738,23 @@ async function refreshDriveCatalog(){
   }
 }
 
+async function ensureOnlineCatalogTags(){
+  if(onlineCatalog.tags.length || onlineCatalog.tagsLoading) return;
+  onlineCatalog.tagsLoading = true;
+  try{
+    const res = await fetch(apiEndpoint('/api/mangadex/tags'));
+    const ct = res.headers.get('content-type') || '';
+    if(res.ok && ct.includes('application/json')){
+      const data = await res.json();
+      if(data && data.ok && Array.isArray(data.tags)){
+        onlineCatalog.tags = data.tags;
+        if(state.view === 'library' && onlineCatalogOpen) renderLibrary();
+      }
+    }
+  }catch(_){}
+  finally{ onlineCatalog.tagsLoading = false; }
+}
+
 async function fetchOnlineCatalogList(){
   if(onlineCatalog.loading) return;
   onlineCatalog.loading = true;
@@ -1694,7 +1762,8 @@ async function fetchOnlineCatalogList(){
   onlineCatalog.backendMissing = false;
   if(state.view === 'library') renderLibrary();
   try{
-    const url = apiEndpoint(`/api/mangadex/list?q=${encodeURIComponent(onlineCatalog.query)}&lang=${encodeURIComponent(onlineCatalog.lang)}&limit=18`);
+    const tagParam = onlineCatalog.tag ? `&tag=${encodeURIComponent(onlineCatalog.tag)}` : '';
+    const url = apiEndpoint(`/api/mangadex/list?q=${encodeURIComponent(onlineCatalog.query)}&lang=${encodeURIComponent(onlineCatalog.lang)}&limit=18${tagParam}`);
     const res = await fetch(url);
     const ct = res.headers.get('content-type') || '';
     if(res.status === 404 || res.status === 405 || !ct.includes('application/json')){
@@ -1723,11 +1792,104 @@ function toggleOnlineCatalog(){
   onlineCatalogOpen = !onlineCatalogOpen;
   if(onlineCatalogOpen){
     driveCatalogOpen = false;
+    ensureOnlineCatalogTags();
     if(!onlineCatalog.items.length && !onlineCatalog.loading && !onlineCatalog.backendMissing){
       fetchOnlineCatalogList();
     }
   }
   renderLibrary();
+}
+
+function openOnlinePreviewModal(mdMangaId, isUnavailable = false){
+  const list = isUnavailable ? (onlineCatalog.unavailable || []) : (onlineCatalog.items || []);
+  const item = list.find(x => x.id === mdMangaId)
+    || (onlineCatalog.items || []).find(x => x.id === mdMangaId)
+    || (onlineCatalog.unavailable || []).find(x => x.id === mdMangaId);
+  if(!item) return;
+  const o = makeOverlay('onlinePreviewModal', 'min(580px,95vw)');
+  const box = o.querySelector('.modal');
+  const coverSrc = mdCoverUrl(item.coverLargeUrl || item.coverUrl);
+  const inLib = findOnlineSeriesManga(item.id);
+  const metaParts = [
+    item.author ? `By ${item.author}` : '',
+    item.year ? String(item.year) : '',
+    item.status ? item.status.charAt(0).toUpperCase() + item.status.slice(1) : '',
+    item.originalLanguage ? `Orig: ${mdLangLabel(item.originalLanguage)}` : ''
+  ].filter(Boolean).join(' · ');
+  const chInfo = isUnavailable
+    ? (item.latestOverall ? `Latest: Ch. ${item.latestOverall}` : `Not in ${mdLangLabel(onlineCatalog.lang)}`)
+    : [item.latestChapter ? `Latest: Ch. ${item.latestChapter}` : '', item.hostedChapters ? `${item.hostedChapters} ch in ${mdLangLabel(onlineCatalog.lang)}` : ''].filter(Boolean).join(' · ');
+  const tagChips = (item.tags && item.tags.length ? item.tags : (item.genres || []).map(g => ({ id: '', name: g })))
+    .map(t => `<button class="online-genre-chip" data-prev-tag-id="${esc(t.id || '')}" data-prev-tag-name="${esc(t.name)}">${esc(t.name)}</button>`)
+    .join('');
+  const langButtons = isUnavailable && (item.langStats || []).length
+    ? `<div style="font-size:12px;color:var(--dim);margin-top:4px">Available translations (tap to read):</div>
+       <div style="display:flex;gap:6px;flex-wrap:wrap">${item.langStats.map(ls =>
+         `<button class="btn primary" style="padding:6px 10px;font-size:12px" data-prev-lang="${esc(ls.lang)}">${esc(mdLangLabel(ls.lang))}${ls.latestLabel ? ` · Ch. ${esc(ls.latestLabel)}` : ''}</button>`
+       ).join('')}</div>`
+    : '';
+  box.innerHTML = `
+    <div class="online-preview-head">
+      ${coverSrc ? `<img class="online-preview-cover" src="${esc(coverSrc)}" referrerpolicy="no-referrer" alt="">` : `<div class="online-preview-cover" style="display:grid;place-items:center;font-size:32px">🌐</div>`}
+      <div class="online-preview-meta">
+        <h3 style="margin:0;line-height:1.25">${esc(item.title)}</h3>
+        ${metaParts ? `<div class="dim" style="font-size:12px">${esc(metaParts)}</div>` : ''}
+        ${chInfo ? `<div style="font-size:12px;font-weight:700;color:var(--accent)">${esc(chInfo)}</div>` : ''}
+        ${tagChips ? `<div class="online-genre-row">${tagChips}</div>` : ''}
+      </div>
+    </div>
+    <div class="online-preview-desc">${item.description ? esc(item.description) : '<span class="dim">No synopsis available on MangaDex.</span>'}</div>
+    ${langButtons}
+    <div class="actions">
+      <button class="btn" data-prev-close>Close</button>
+      ${!isUnavailable ? `
+        ${inLib
+          ? `<button class="btn" data-prev-open-lib="${esc(inLib.id)}">✓ Open in Library</button>`
+          : `<button class="btn" data-prev-add>＋ Add to Library</button>`}
+        <button class="btn primary" data-prev-read>▶ Read Now</button>
+      ` : ''}
+    </div>
+  `;
+  box.addEventListener('click', e => {
+    if(e.target.closest('[data-prev-close]')){ o.remove(); return; }
+    const tagBtn = e.target.closest('[data-prev-tag-name]');
+    if(tagBtn){
+      const tid = tagBtn.dataset.prevTagId;
+      const tname = tagBtn.dataset.prevTagName;
+      const matchedTag = tid || (onlineCatalog.tags.find(x => x.name.toLowerCase() === tname.toLowerCase())?.id || '');
+      if(matchedTag){
+        onlineCatalog.tag = matchedTag;
+        o.remove();
+        fetchOnlineCatalogList();
+      } else {
+        showToastText(`Genre: ${tname}`);
+      }
+      return;
+    }
+    const langBtn = e.target.closest('[data-prev-lang]');
+    if(langBtn){
+      const nextLang = langBtn.dataset.prevLang;
+      o.remove();
+      addOrOpenOnlineSeries(item.id, true, nextLang);
+      return;
+    }
+    const libBtn = e.target.closest('[data-prev-open-lib]');
+    if(libBtn){
+      const id = libBtn.dataset.prevOpenLib;
+      o.remove();
+      openManga(id);
+      return;
+    }
+    if(e.target.closest('[data-prev-add]')){
+      o.remove();
+      addOrOpenOnlineSeries(item.id, false);
+      return;
+    }
+    if(e.target.closest('[data-prev-read]')){
+      o.remove();
+      addOrOpenOnlineSeries(item.id, true);
+    }
+  });
 }
 
 function showUnavailableLangModal(title, targetLang, langStats, latestOverall, originalLanguage, mdMangaId, openReaderNow){
@@ -1919,13 +2081,9 @@ async function renderLibrary(){
         <div class="manga-subline"><span>${esc(lastRead)}${mangaReadMs(m)>0?' · ⏱ '+fmtDur(mangaReadMs(m)):''}</span><span>${pct}% <span class="progress-ring" data-pct="${pct}" style="--pct:${pct}%"></span></span></div><div class="manga-progress"><div style="width:${pct}%"></div></div>
       </div>
       <div class="manga-actions">
-        <button data-act="openManga" data-id="${m.id}">Continue</button>
-        <button class="secondary" data-act="structure" data-id="${m.id}" title="See volumes and chapters">Structure</button>
-        <button class="secondary" data-act="editManga" data-id="${m.id}" title="Edit title, metadata, tags, cover">Edit</button>
-        ${isStream
-          ? `<button class="secondary" data-act="syncDrive" data-id="${m.id}" title="Check for new chapters">🔄 Sync</button>`
-          : `<button class="secondary" data-act="favoriteManga" data-id="${m.id}" title="Favorite" aria-label="Favorite">${m.favorite ? "★" : "☆"}</button>`}
-        <button class="secondary" data-act="deleteManga" data-id="${m.id}" style="color:var(--danger)">${(m.isDefaultDrive || m.sourceType === 'mangadex') ? 'Remove' : 'Delete'}</button>
+        <button data-act="openManga" data-id="${m.id}">▶ Read</button>
+        <button class="secondary" data-act="structure" data-id="${m.id}" title="Chapters &amp; volumes">Chapters</button>
+        <button class="secondary" data-act="mangaMore" data-id="${m.id}" title="More options (Edit, Favorite, Sync, Remove)" aria-label="More options">⋯</button>
       </div>
     </div>`;
   }).join('');
@@ -1977,23 +2135,36 @@ async function renderLibrary(){
     const inLib = findOnlineSeriesManga(item.id);
     const metaBits = [
       item.author,
+      item.year || ''
+    ].filter(Boolean).join(' · ');
+    const pillBits = [
       item.latestChapter ? `Ch. ${item.latestChapter}` : '',
-      item.hostedChapters ? `${item.hostedChapters} ch` : item.status
+      item.hostedChapters ? `${item.hostedChapters} ch` : (item.status || '')
     ].filter(Boolean).join(' · ');
     const coverSrc = mdCoverUrl(item.coverUrl);
     const coverHtml = coverSrc
       ? `<img class="drive-cat-cover" src="${esc(coverSrc)}" referrerpolicy="no-referrer" alt="">`
       : `<div class="drive-cat-cover">🌐</div>`;
-    return `<div class="drive-cat-card">
+    const genreHtml = (item.tags && item.tags.length ? item.tags : (item.genres || []).map(g => ({ id: '', name: g })))
+      .slice(0, 4)
+      .map(t => `<button type="button" class="online-genre-chip" data-act="filterOnlineGenre" data-tag-id="${esc(t.id || '')}" data-tag-name="${esc(t.name)}" title="Filter by ${esc(t.name)}">${esc(t.name)}</button>`)
+      .join('');
+    return `<div class="drive-cat-card" data-online-preview="${esc(item.id)}" data-online-unavail="0">
       ${coverHtml}
       <div class="drive-cat-info">
-        <div class="drive-cat-name" title="${esc(item.title)}">${esc(item.title)}</div>
-        <div class="drive-cat-meta">${esc(metaBits || 'MangaDex')}</div>
+        <div class="drive-cat-top">
+          <div class="drive-cat-name" title="${esc(item.title)}">${esc(item.title)}</div>
+          ${pillBits ? `<span class="drive-cat-pill-mini">${esc(pillBits)}</span>` : ''}
+        </div>
+        ${metaBits ? `<div class="drive-cat-meta">${esc(metaBits)}</div>` : ''}
+        ${item.description ? `<div class="online-desc-snip">${esc(item.description)}</div>` : ''}
+        ${genreHtml ? `<div class="online-genre-row">${genreHtml}</div>` : ''}
         <div class="drive-cat-actions">
           <button class="btn primary" data-act="readOnlineSeries" data-md-id="${esc(item.id)}">▶ Read</button>
           ${inLib
             ? `<button class="btn" data-act="openManga" data-id="${esc(inLib.id)}">✓ Added</button>`
             : `<button class="btn" data-act="addOnlineSeries" data-md-id="${esc(item.id)}">+ Add</button>`}
+          <button class="btn" data-act="previewOnlineSeries" data-md-id="${esc(item.id)}">ℹ Info</button>
         </div>
       </div>
     </div>`;
@@ -2007,14 +2178,22 @@ async function renderLibrary(){
     const latestHeader = item.latestOverall
       ? `Latest: Ch. ${item.latestOverall}${item.originalLanguage ? ` (${mdLangLabel(item.originalLanguage)})` : ''}`
       : (item.originalLanguage ? `Original: ${mdLangLabel(item.originalLanguage)}` : 'Other languages');
+    const genreHtml = (item.tags && item.tags.length ? item.tags : (item.genres || []).map(g => ({ id: '', name: g })))
+      .slice(0, 3)
+      .map(t => `<button type="button" class="online-genre-chip" data-act="filterOnlineGenre" data-tag-id="${esc(t.id || '')}" data-tag-name="${esc(t.name)}">${esc(t.name)}</button>`)
+      .join('');
     const langBtns = (item.langStats || []).slice(0, 6).map(ls =>
       `<button class="btn" data-act="switchLangAndOpenOnline" data-md-id="${esc(item.id)}" data-lang="${esc(ls.lang)}" title="Switch to ${esc(mdLangLabel(ls.lang))} and read">${esc(mdLangLabel(ls.lang))}: ${ls.latestLabel ? `Ch. ${esc(ls.latestLabel)}` : `${ls.chapters} ch`}</button>`
     ).join('');
-    return `<div class="drive-cat-card" style="opacity:.92">
+    return `<div class="drive-cat-card" style="opacity:.92" data-online-preview="${esc(item.id)}" data-online-unavail="1">
       ${coverHtml}
       <div class="drive-cat-info">
-        <div class="drive-cat-name" title="${esc(item.title)}">${esc(item.title)}</div>
-        <div class="drive-cat-meta">Not in ${esc(mdLangLabel(onlineCatalog.lang))} · ${esc(latestHeader)}</div>
+        <div class="drive-cat-top">
+          <div class="drive-cat-name" title="${esc(item.title)}">${esc(item.title)}</div>
+          <span class="drive-cat-pill-mini">${esc(latestHeader)}</span>
+        </div>
+        <div class="drive-cat-meta">Not in ${esc(mdLangLabel(onlineCatalog.lang))}</div>
+        ${genreHtml ? `<div class="online-genre-row">${genreHtml}</div>` : ''}
         <div class="drive-cat-actions">${langBtns || `<span class="dim" style="font-size:11px">No MangaDex-hosted chapters</span>`}</div>
       </div>
     </div>`;
@@ -2027,6 +2206,9 @@ async function renderLibrary(){
   const langOpts = baseLangPairs
     .map(([code, lbl]) => `<option value="${code}"${onlineCatalog.lang===code?' selected':''}>${lbl}</option>`).join('');
 
+  const genreOpts = `<option value="">All Genres</option>` + (onlineCatalog.tags || [])
+    .map(t => `<option value="${esc(t.id)}"${onlineCatalog.tag===t.id?' selected':''}>${esc(t.name)}</option>`).join('');
+
   const onlineResultsHtml = onlineCards
     ? `<div class="drive-cat-grid">${onlineCards}</div>${unavailableCards ? `<div class="dim" style="font-size:11px;margin:10px 0 6px">Other matches not available in ${esc(mdLangLabel(onlineCatalog.lang))} (available translations):</div><div class="drive-cat-grid">${unavailableCards}</div>` : ''}`
     : (unavailableCards
@@ -2038,13 +2220,14 @@ async function renderLibrary(){
       <div class="drive-cat-head">
         <div>
           <div class="drive-cat-title">🌐 Browse Online (MangaDex) <span class="drive-cat-pill">Live Catalog · 0 B local storage</span></div>
-          <div class="drive-cat-sub">Read any public manga directly from MangaDex without uploading files yourself.</div>
+          <div class="drive-cat-sub">Tap any manga card to preview synopsis &amp; genres, or filter by genre and language.</div>
         </div>
         <span class="grow" style="flex:1"></span>
         <button class="btn" style="padding:5px 10px;font-size:12px" data-act="closeOnlineCatalog" aria-label="Close online catalog">✕ Close</button>
       </div>
       <div class="online-search-row">
         <input class="lib-search" id="onlineSearchInput" type="search" placeholder="Search any manga title (leave blank for popular)…" value="${esc(onlineCatalog.query)}">
+        <select class="lib-select" id="onlineGenreSel" aria-label="Filter by genre">${genreOpts}</select>
         <select class="lib-select" id="onlineLangSel" aria-label="Chapter language">${langOpts}</select>
         <button class="btn primary" id="onlineSearchBtn">Search</button>
       </div>
@@ -2124,6 +2307,10 @@ async function renderLibrary(){
   }
   document.getElementById('onlineSearchBtn')?.addEventListener('click', () => {
     onlineCatalog.query = (document.getElementById('onlineSearchInput')?.value || '').trim();
+    fetchOnlineCatalogList();
+  });
+  document.getElementById('onlineGenreSel')?.addEventListener('change', e => {
+    onlineCatalog.tag = e.target.value || '';
     fetchOnlineCatalogList();
   });
   document.getElementById('onlineLangSel')?.addEventListener('change', e => {
@@ -2497,14 +2684,14 @@ function applyZoom(){
   if(spread){spread.style.transform=`translate(${zoomState.x}px,${zoomState.y}px) scale(${zoomState.scale})`;spread.style.transformOrigin='center center';spread.style.zIndex=zoomState.scale>1?'8':'1';}
   if(ind) ind.textContent=Math.round(zoomState.scale*100)+'%';
 }
-/* Show the zoom % briefly, then fade it out after 3 seconds. */
+/* Show the zoom % briefly, then fade it out quickly (0.75s). */
 let zoomIndTimer=null;
 function flashZoomIndicator(){
   const ind=document.getElementById('zoomIndicator'); if(!ind) return;
   ind.textContent=Math.round(zoomState.scale*100)+'%';
   ind.classList.add('show');
   clearTimeout(zoomIndTimer);
-  zoomIndTimer=setTimeout(()=>ind.classList.remove('show'),3000);
+  zoomIndTimer=setTimeout(()=>ind.classList.remove('show'),750);
 }
 /* Zoom keeping the point under (cx,cy) fixed. Used by Ctrl+wheel, trackpad pinch, +/- keys and the zoom buttons. */
 function zoomAt(ns,cx,cy){
@@ -2970,16 +3157,13 @@ function renderStats(){
 }
 
 /* Reader */
-function renderReader(){
-  const m = currentManga();
-  if(!m){ setView('library'); return; }
-  if(currentDisplayImg){ disposeSpread(currentDisplayImg); currentDisplayImg = null; }
-  statsMap = computeStats(m);
-  lastSeenMap = computeLastSeen(m);
+function buildReaderDrawerBodyHTML(m){
+  const stats = computeStats(m);
+  statsMap = stats;
   const tab = readerUI.counterTab;
   const counters = m.counters.filter(c => c.tab === tab);
   const countersHTML = counters.length ? counters.map(c => {
-    const s = statsMap[c.id] || { story:0, cover:0 };
+    const s = stats[c.id] || { story:0, cover:0 };
     return `<div class="fs-counter" data-id="${c.id}">
       <div class="fc-body">
         <div class="fc-name">${esc(c.name)}</div>
@@ -2995,6 +3179,48 @@ function renderReader(){
   const tabBtns = ['characters','moments','events'].map(t =>
     `<button data-fctab="${t}" class="${t === tab ? 'active' : ''}">${t.charAt(0).toUpperCase() + t.slice(1)}</button>`
   ).join('');
+  return `<div class="fc-tabs">${tabBtns}</div>${countersHTML}`;
+}
+function bindReaderDrawerBodyEvents(){
+  const fs = document.getElementById('fsReader');
+  const body = fs && fs.querySelector('.fs-drawer-body');
+  if(!fs || !body) return;
+  body.querySelectorAll('[data-fctab]').forEach(b => {
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      readerUI.counterTab = b.dataset.fctab;
+      const m = currentManga();
+      if(m){
+        body.innerHTML = buildReaderDrawerBodyHTML(m);
+        bindReaderDrawerBodyEvents();
+      }
+    });
+  });
+  body.querySelectorAll('[data-fc]').forEach(b => {
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      const id = b.dataset.id;
+      const act = b.dataset.fc;
+      if(act === 'plus')   quickCount(id, e.shiftKey || false);
+      else if(act === 'minus') decrementCounter(id);
+      else if(act === 'note')  openNoteModal(id, false);
+      const m = currentManga();
+      statsMap = computeStats(m);
+      body.querySelectorAll('.fs-counter').forEach(el => {
+        const cid = el.dataset.id;
+        const s = statsMap[cid] || { story:0, cover:0 };
+        const t = el.querySelector('.fc-total');
+        if(t) t.textContent = `${s.story} story · ${s.cover} cover`;
+      });
+    });
+  });
+}
+function renderReader(){
+  const m = currentManga();
+  if(!m){ setView('library'); return; }
+  if(currentDisplayImg){ disposeSpread(currentDisplayImg); currentDisplayImg = null; }
+  statsMap = computeStats(m);
+  lastSeenMap = computeLastSeen(m);
   document.getElementById('main').innerHTML = `
     <div class="fs-reader" id="fsReader">
       <div class="fs-stage" id="fsStage">
@@ -3007,6 +3233,7 @@ function renderReader(){
       <div class="reader-pinned" id="readerPinned"></div>
       <div class="zoom-indicator" id="zoomIndicator">100%</div>
       <div class="fs-chrome top${readerUI.chromeVisible ? '' : ' hidden'}" id="fsTop">
+        <button class="fs-btn" id="fsBackBtn" title="Back to Library (Esc)" aria-label="Back to Library">←</button>
         <div class="fs-top-left">
           <div class="fs-title">${esc(m.title)}</div>
           <div class="fs-chname" id="fsChName" style="display:none"></div>
@@ -3014,14 +3241,13 @@ function renderReader(){
         </div>
         <div class="fs-top-right">
           <button class="fs-btn big" id="fsJump" title="Jump to volume / chapter">📑 Vol ${m.volume} · Ch ${m.chapter}</button>
-          <button class="fs-btn" id="fsCrop" title="Crop panel / quick note">✂</button>
-          <button class="fs-btn" id="fsBookmark" title="Bookmark">🔖</button>
-          <button class="fs-btn" id="fsFullscreen" title="Fullscreen">⛶</button>
-          <button class="fs-btn" id="fsFit" title="Cycle fit mode (F)">Fit</button>
-          <button class="fs-btn" id="fsSettings" title="Reader settings (S)">⚙</button>
-          <button class="fs-btn fs-zoombtn" id="fsZoomOut" title="Zoom out (−)" aria-label="Zoom out">−</button><button class="fs-btn fs-zoombtn" id="fsZoomReset" title="Reset zoom (0)" aria-label="Reset zoom">⤢</button><button class="fs-btn fs-zoombtn" id="fsZoomIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
-          <button class="fs-btn" id="fsHelp" title="Help &amp; guide" aria-label="Help and guide">?</button>
-          <button class="fs-btn" id="fsDrawerBtn" title="Counter">☰</button>
+          <button class="fs-btn" id="fsCrop" title="Crop panel / quick note" aria-label="Crop panel">✂</button>
+          <button class="fs-btn" id="fsBookmark" title="Bookmark" aria-label="Bookmark page">🔖</button>
+          <button class="fs-btn fs-deskonly" id="fsFullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button>
+          <button class="fs-btn" id="fsSettings" title="Reader settings (S)" aria-label="Reader settings">⚙</button>
+          <button class="fs-btn fs-zoombtn fs-deskonly" id="fsZoomOut" title="Zoom out (−)" aria-label="Zoom out">−</button><button class="fs-btn fs-zoombtn fs-deskonly" id="fsZoomReset" title="Reset zoom (0)" aria-label="Reset zoom">⤢</button><button class="fs-btn fs-zoombtn fs-deskonly" id="fsZoomIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
+          <button class="fs-btn fs-deskonly" id="fsHelp" title="Help &amp; guide" aria-label="Help and guide">?</button>
+          <button class="fs-btn" id="fsDrawerBtn" title="Counter" aria-label="Open counter drawer">☰</button>
         </div>
       </div>
       <div class="fs-chrome bottom${readerUI.chromeVisible ? '' : ' hidden'}" id="fsBottom">
@@ -3035,14 +3261,10 @@ function renderReader(){
           <span class="fs-drawer-title">🔢 Counter</span>
           <button class="fs-btn" id="fsDrawerClose" title="Close">✕</button>
         </div>
-        <div class="fs-drawer-body">
-          <div class="fc-tabs">${tabBtns}</div>
-          ${countersHTML}
-        </div>
+        <div class="fs-drawer-body">${buildReaderDrawerBodyHTML(m)}</div>
         <div class="fs-drawer-foot">
           <button class="fs-btn big" id="fsSetCover" title="Set current page as cover" style="flex:1">🖼 Cover</button>
           <button class="fs-btn big" id="fsBookmark2" style="flex:1">🔖 Bookmark</button>
-          <button class="fs-btn big" id="fsExit" style="flex:1">Exit</button>
         </div>
       </div>
     </div>
@@ -4039,8 +4261,17 @@ function makeOverlay(id, width){
 }
 document.addEventListener('keydown', e => {
   if(e.key !== 'Escape') return;
-  const o = document.getElementById('readerSettingsModal') || document.getElementById('jumpModal');
-  if(o){ e.preventDefault(); e.stopImmediatePropagation(); o.remove(); }
+  const openOverlays = [...document.querySelectorAll('.modal-overlay.show')];
+  if(openOverlays.length){
+    const top = openOverlays[openOverlays.length - 1];
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if(top.id === 'addModal') closeAddModal();
+    else if(top.id === 'reorgModal') closeReorgModal();
+    else if(top.id === 'noteModal') closeNoteModal();
+    else if(top.id === 'tourModal') closeTutorial();
+    else top.remove();
+  }
 }, true);
 
 /* ===== Volume / Chapter jump menu ===== */
@@ -4224,8 +4455,16 @@ function settingsHTML(){
       </div>
     </div>
 
-    <div class="actions"><button class="btn" data-reset="all">Reset all</button>
-      <button class="btn primary" data-rsclose>Done</button></div>`;
+    <div class="actions" style="justify-content:space-between;flex-wrap:wrap;gap:6px">
+      <div style="display:flex;gap:6px">
+        <button class="btn" data-rs-fs>⛶ Fullscreen</button>
+        <button class="btn" data-rs-help>? Guide</button>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="btn" data-reset="all">Reset all</button>
+        <button class="btn primary" data-rsclose>Done</button>
+      </div>
+    </div>`;
 }
 function syncSettings(o){
   o.querySelectorAll('[data-k]').forEach(b =>
@@ -4248,6 +4487,8 @@ function openSettingsModal(){
   syncSettings(o);
   o.addEventListener('click', e => {
     if(e.target.closest('[data-rsclose]')){ o.remove(); return; }
+    if(e.target.closest('[data-rs-fs]')){ o.remove(); toggleFullscreen(); return; }
+    if(e.target.closest('[data-rs-help]')){ o.remove(); openHelp(); return; }
     const kb = e.target.closest('[data-k]');
     if(kb){ applySetting(kb.dataset.k, kb.dataset.v); syncSettings(o); return; }
     const sb = e.target.closest('[data-step]');
@@ -4381,8 +4622,8 @@ function wireReaderEvents(){
   document.getElementById('fsPlay')?.addEventListener('click', toggleAuto);
   document.getElementById('fsJump')?.addEventListener('click', openJumpMenu);
   const meta=document.getElementById('fsMeta'); if(meta){let hold;meta.addEventListener('pointerdown',()=>{hold=setTimeout(jumpToPagePrompt,650);});['pointerup','pointerleave','pointercancel'].forEach(k=>meta.addEventListener(k,()=>clearTimeout(hold)));}
+  document.getElementById('fsBackBtn')?.addEventListener('click', exitToLibrary);
   document.getElementById('fsSettings')?.addEventListener('click', openSettingsModal);
-  document.getElementById('fsFit')?.addEventListener('click', cycleFitMode);
   document.getElementById('fsDrawerBtn')?.addEventListener('click', () => {
     readerUI.drawerOpen = !readerUI.drawerOpen;
     updateReaderChrome();
@@ -4415,31 +4656,7 @@ function wireReaderEvents(){
   });
   document.getElementById('fsBookmark')?.addEventListener('click', bookmark);
   document.getElementById('fsBookmark2')?.addEventListener('click', bookmark);
-  document.getElementById('fsExit')?.addEventListener('click', () => setView('library'));
-  fs.querySelectorAll('[data-fctab]').forEach(b => {
-    b.addEventListener('click', () => {
-      readerUI.counterTab = b.dataset.fctab;
-      renderReader();
-    });
-  });
-  fs.querySelectorAll('[data-fc]').forEach(b => {
-    b.addEventListener('click', e => {
-      e.stopPropagation();
-      const id = b.dataset.id;
-      const act = b.dataset.fc;
-      if(act === 'plus')   quickCount(id, e.shiftKey || false);
-      else if(act === 'minus') decrementCounter(id);
-      else if(act === 'note')  openNoteModal(id, false);
-      const m = currentManga();
-      statsMap = computeStats(m);
-      fs.querySelectorAll('.fs-counter').forEach(el => {
-        const cid = el.dataset.id;
-        const s = statsMap[cid] || { story:0, cover:0 };
-        const t = el.querySelector('.fc-total');
-        if(t) t.textContent = `${s.story} story · ${s.cover} cover`;
-      });
-    });
-  });
+  bindReaderDrawerBodyEvents();
 }
 
 async function openCropModal(){
@@ -5571,10 +5788,12 @@ document.addEventListener('keydown', e => {
       if(e.code === 'ArrowLeft'){ e.preventDefault(); goPage(rtl ? 1 : -1); return; }
       if(e.code === 'ArrowRight'){ e.preventDefault(); goPage(rtl ? -1 : 1); return; }
     }
-    if(e.code === 'Escape'){ setView('library'); return; }
+    if(e.code === 'Escape' || e.key === 'Escape'){ e.preventDefault(); exitToLibrary(); return; }
     if(e.code === 'Space' && !e.altKey && !e.ctrlKey && !e.metaKey){
       e.preventDefault(); goPage(e.shiftKey ? -1 : 1); return;
     }
+  } else if(state.view !== 'library' && (e.code === 'Escape' || e.key === 'Escape')){
+    e.preventDefault(); exitToLibrary(); return;
   }
   if(e.code === 'Space' && !e.altKey && !e.ctrlKey && !e.metaKey){
     e.preventDefault();
@@ -5632,6 +5851,7 @@ document.getElementById('themePicker').addEventListener('click', e => {
   applyTheme(b.dataset.themeId);
 });
 document.getElementById('undoBtn').addEventListener('click', undoLast);
+document.getElementById('appUpdateBtn')?.addEventListener('click', syncAndUpgradeApp);
 document.getElementById('backToLib').addEventListener('click', () => setView('library'));
 document.getElementById('exportManga').addEventListener('click', exportSave);
 document.getElementById('subbar').addEventListener('click', e => {
@@ -5671,6 +5891,21 @@ function handleMainAction(e){
     if(act === 'closeOnlineCatalog'){ onlineCatalogOpen = false; renderLibrary(); return; }
     if(act === 'addOnlineSeries'){ addOrOpenOnlineSeries(btn.dataset.mdId, false); return; }
     if(act === 'readOnlineSeries'){ addOrOpenOnlineSeries(btn.dataset.mdId, true); return; }
+    if(act === 'previewOnlineSeries'){ openOnlinePreviewModal(btn.dataset.mdId, false); return; }
+    if(act === 'filterOnlineGenre'){
+      const tid = btn.dataset.tagId;
+      const tname = btn.dataset.tagName || '';
+      const matched = tid || (onlineCatalog.tags.find(x => x.name.toLowerCase() === tname.toLowerCase())?.id || '');
+      if(matched){
+        onlineCatalog.tag = matched;
+        fetchOnlineCatalogList();
+      } else if(tname){
+        onlineCatalog.query = tname;
+        fetchOnlineCatalogList();
+      }
+      return;
+    }
+    if(act === 'mangaMore'){ openMangaMoreModal(btn.dataset.id); return; }
     if(act === 'switchLangAndOpenOnline'){ addOrOpenOnlineSeries(btn.dataset.mdId, true, btn.dataset.lang); return; }
     if(act === 'retryReaderPage'){
       const mm = currentManga(), cc = mm && curChapter(mm);
@@ -5705,6 +5940,11 @@ function handleMainAction(e){
     if(act === 'delete'){ deleteCounterOfManga(btn.dataset.id); return; }
     if(act === 'setRTL'){ const mm = currentManga(); mm.readingDirection = 'rtl'; rs.strip = false; saveRS(); save(); renderStats(); return; }
     if(act === 'setLTR'){ const mm = currentManga(); mm.readingDirection = 'ltr'; rs.strip = false; saveRS(); save(); renderStats(); return; }
+  }
+  const onlineCard = e.target.closest('[data-online-preview]');
+  if(onlineCard && !e.target.closest('button')){
+    openOnlinePreviewModal(onlineCard.dataset.onlinePreview, onlineCard.dataset.onlineUnavail === '1');
+    return;
   }
   const chip = e.target.closest('.pinned-chip');
   if(chip){ quickCount(chip.dataset.pinId, false); return; }
@@ -5846,23 +6086,83 @@ document.addEventListener('click', e => {
   const l = e.target.closest('[data-open-help]');
   if(l){ e.preventDefault(); openHelp(l.dataset.openHelp); }
 });
-document.addEventListener('keydown', e => {
-  if(e.key !== 'Escape') return;
-  const o = document.getElementById('helpModal') || document.getElementById('tourModal');
-  if(o){ e.preventDefault(); e.stopImmediatePropagation(); if(o.id==='tourModal') closeTutorial(); else o.remove(); }
-}, true);
-
-/* ===== Install as an app (PWA) ===== */
 let deferredInstall = null;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; });
-window.addEventListener('appinstalled', () => { deferredInstall = null; showToastText('📲 ErlanYomi installed'); });
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstall = null;
+});
 async function installApp(){
-  if(!deferredInstall){ openHelp('install'); return; }
-  const ev = deferredInstall; deferredInstall = null;
-  try{ ev.prompt(); await ev.userChoice; }catch(_){}
+  if(!deferredInstall) return;
+  deferredInstall.prompt();
+  try{ await deferredInstall.userChoice; }catch(_){}
+  deferredInstall = null;
 }
+function openMangaMoreModal(id){
+  const m = state.mangas.find(x => x.id === id);
+  if(!m) return;
+  const isStream = m.sourceType === 'gdrive' || m.sourceType === 'mangadex';
+  const o = makeOverlay('mangaActionsModal', 'min(360px,92vw)');
+  const box = o.querySelector('.modal');
+  box.innerHTML = `
+    <h3 style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.title)}</h3>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button class="btn" data-mm-act="edit">✎ Edit title, author &amp; tags</button>
+      <button class="btn" data-mm-act="fav">${m.favorite ? '★ Remove from Favorites' : '☆ Add to Favorites'}</button>
+      ${isStream ? `<button class="btn" data-mm-act="sync">🔄 Sync new chapters</button>` : ''}
+      <button class="btn danger" data-mm-act="del" style="color:var(--danger)">🗑 ${(m.isDefaultDrive || m.sourceType === 'mangadex') ? 'Remove from library' : 'Delete manga'}</button>
+    </div>
+    <div class="actions"><button class="btn" data-mm-close>Close</button></div>
+  `;
+  box.addEventListener('click', e => {
+    if(e.target.closest('[data-mm-close]')){ o.remove(); return; }
+    const b = e.target.closest('[data-mm-act]');
+    if(!b) return;
+    const act = b.dataset.mmAct;
+    o.remove();
+    if(act === 'edit') openEditMangaModal(m.id);
+    else if(act === 'fav'){ m.favorite = !m.favorite; save(); renderLibrary(); }
+    else if(act === 'sync') syncDriveManga(m.id);
+    else if(act === 'del') deleteManga(m.id);
+  });
+}
+
+async function syncAndUpgradeApp(){
+  showToastText('⟳ Checking for latest website update…');
+  try{
+    flushSave();
+    if('caches' in window){
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    }
+    if('serviceWorker' in navigator){
+      const regs = await navigator.serviceWorker.getRegistrations();
+      for(const reg of regs){
+        try{
+          if(reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
+          await reg.update();
+          await reg.unregister();
+        }catch(_){}
+      }
+    }
+    await Promise.all([
+      fetch('./index.html', { cache: 'reload' }).catch(() => {}),
+      fetch('./lib/mangadexParser.js', { cache: 'reload' }).catch(() => {}),
+      fetch('./lib/analytics.js', { cache: 'reload' }).catch(() => {}),
+      fetch('./sw.js', { cache: 'reload' }).catch(() => {})
+    ]);
+  }catch(_){}
+  location.reload();
+}
+
 if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
-  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW failed', e)); });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      reg.update().catch(() => {});
+    }).catch(e => console.warn('SW failed', e));
+  });
 }
 
 window.addEventListener('pagehide', ()=>{ if(activeReadSession){const mm=state.mangas.find(x=>x.id===activeReadSession.mid);if(mm)mm.activeReadingSession=activeReadSession;} flushSave(); });

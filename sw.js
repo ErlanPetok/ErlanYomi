@@ -1,6 +1,6 @@
 /* ErlanYomi service worker: lets the app install and open offline.
-   Network first for the page itself, so updates always arrive when online. */
-const CACHE = 'erlanyomi-shell-v5';
+   Network first when online so updates always arrive immediately. */
+const CACHE = 'erlanyomi-shell-v6';
 const SHELL = ['./', './index.html', './lib/driveParser.js', './lib/analytics.js', './lib/mangadexParser.js', './lib/default-drive-catalog.json', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -9,6 +9,9 @@ self.addEventListener('install', e => {
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('message', e => {
+  if(e.data === 'SKIP_WAITING') self.skipWaiting();
 });
 self.addEventListener('fetch', e => {
   const req = e.request;
@@ -22,8 +25,8 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match('./index.html').then(r => r || caches.match('./'))));
     return;
   }
-  e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(res => {
+  e.respondWith(fetch(req).then(res => {
     if(res.ok){ const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
     return res;
-  })));
+  }).catch(() => caches.match(req)));
 });
