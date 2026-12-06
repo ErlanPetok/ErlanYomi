@@ -14,6 +14,7 @@
 <script src="./lib/driveParser.js"></script>
 <script src="./lib/analytics.js"></script>
 <script src="./lib/mangadexParser.js"></script>
+<script src="./lib/altSourcesParser.js"></script>
 <style>
   :root{
     --bg:#0e1015; --panel:#161a22; --panel2:#1d222c; --line:#2a3140;
@@ -1069,8 +1070,20 @@ let driveCatalogOpen = false;
 let driveBackendAvailable = null;
 const BACKEND_URL_KEY = 'erlanyomi.backendUrl';
 let backendBaseUrl = (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '');
+function isOnlineSource(t){
+  return t === 'mangadex' || t === 'weebcentral' || t === 'dynasty';
+}
+function onlineSourceLabel(t){
+  if(t === 'weebcentral') return 'WeebCentral';
+  if(t === 'dynasty') return 'Dynasty Scans';
+  return 'MangaDex';
+}
 let onlineCatalogOpen = false;
-let onlineCatalog = { loading:false, error:null, query:'', lang:'en', tag:'', tags:[], tagsLoading:false, items:[], unavailable:[], backendMissing:false };
+let onlineCatalog = {
+  source:'mangadex', loading:false, error:null, query:'', lang:'en', tag:'',
+  tags:[], tagsBySource:{ mangadex:[], weebcentral:[], dynasty:[] }, tagsLoading:false,
+  items:[], unavailable:[], backendMissing:false
+};
 const mdPendingChapters = new Map();
 const MD_LANG_LABELS = {
   en:'English', ja:'Japanese', es:'Spanish', 'es-la':'Spanish (LA)',
@@ -1552,14 +1565,21 @@ function mdCoverUrl(rawUrl){
   return s;
 }
 
-function mdProxyPageUrl(rawUrl){
+function altProxyPageUrl(source, rawUrl){
+  return apiEndpoint(`/api/alt/page?source=${encodeURIComponent(String(source || ''))}&url=${encodeURIComponent(String(rawUrl || '').trim())}`);
+}
+
+function mdProxyPageUrl(rawUrl, sourceType = 'mangadex'){
+  if(sourceType === 'weebcentral' || sourceType === 'dynasty'){
+    return altProxyPageUrl(sourceType, rawUrl);
+  }
   return apiEndpoint(`/api/mangadex/page?url=${encodeURIComponent(String(rawUrl || '').trim())}`);
 }
 
 function resolveMdPageUrl(m, ch, rawUrl){
   if(!rawUrl) return '';
-  if(m && m.sourceType === 'mangadex' && ch && ch._useProxy){
-    return mdProxyPageUrl(rawUrl);
+  if(m && isOnlineSource(m.sourceType) && ch && ch._useProxy){
+    return mdProxyPageUrl(rawUrl, m.sourceType);
   }
   return rawUrl;
 }
@@ -1604,8 +1624,12 @@ function findDriveSeriesManga(seriesFolderId, title){
   ) || null;
 }
 
-function findOnlineSeriesManga(mdMangaId){
-  return state.mangas.find(m => m.sourceType === 'mangadex' && m.mdMangaId === mdMangaId) || null;
+function findOnlineSeriesManga(mdMangaId, source = ''){
+  return state.mangas.find(m =>
+    isOnlineSource(m.sourceType)
+    && m.mdMangaId === mdMangaId
+    && (!source || m.sourceType === source)
+  ) || null;
 }
 
 function mergeDriveVolumesIntoManga(manga, series){
@@ -1738,33 +1762,70 @@ async function refreshDriveCatalog(){
   }
 }
 
-async function ensureOnlineCatalogTags(){
-  if(onlineCatalog.tags.length || onlineCatalog.tagsLoading) return;
+async function ensureOnlineCatalogTags(src = onlineCatalog.source){
+  const source = src || 'mangadex';
+  const cached = onlineCatalog.tagsBySource[source] || [];
+  if(cached.length){
+    if(onlineCatalog.source === source) onlineCatalog.tags = cached;
+    return;
+  }
+  if(source === 'weebcentral' && window.ErlanAltSourcesParser?.WEEBCENTRAL_TAGS){
+    const tags = window.ErlanAltSourcesParser.WEEBCENTRAL_TAGS.map(n => ({ id: n, name: n, group: 'genre' }));
+    onlineCatalog.tagsBySource.weebcentral = tags;
+    if(onlineCatalog.source === 'weebcentral') onlineCatalog.tags = tags;
+    return;
+  }
+  if(source === 'dynasty' && window.ErlanAltSourcesParser?.DYNASTY_TAGS){
+    const tags = window.ErlanAltSourcesParser.DYNASTY_TAGS.map(n => ({ id: n.toLowerCase().replace(/\s+/g, '_'), name: n, group: 'genre' }));
+    onlineCatalog.tagsBySource.dynasty = tags;
+    if(onlineCatalog.source === 'dynasty') onlineCatalog.tags = tags;
+    return;
+  }
+  if(onlineCatalog.tagsLoading) return;
   onlineCatalog.tagsLoading = true;
   try{
-    const res = await fetch(apiEndpoint('/api/mangadex/tags'));
+    const ep = source === 'weebcentral' ? '/api/weebcentral/tags' : (source === 'dynasty' ? '/api/dynasty/tags' : '/api/mangadex/tags');
+    const res = await fetch(apiEndpoint(ep));
     const ct = res.headers.get('content-type') || '';
     if(res.ok && ct.includes('application/json')){
       const data = await res.json();
       if(data && data.ok && Array.isArray(data.tags)){
-        onlineCatalog.tags = data.tags;
-        if(state.view === 'library' && onlineCatalogOpen) renderLibrary();
+        onlineCatalog.tagsBySource[source] = data.tags;
+        if(onlineCatalog.source === source){
+          onlineCatalog.tags = data.tags;
+          if(state.view === 'library' && onlineCatalogOpen) renderLibrary();
+        }
       }
     }
   }catch(_){}
   finally{ onlineCatalog.tagsLoading = false; }
 }
 
+let onlineCatalogSeq = 0;
+let onlineCatalogAbort = null;
 async function fetchOnlineCatalogList(){
-  if(onlineCatalog.loading) return;
+  const seq = ++onlineCatalogSeq;
+  if(onlineCatalogAbort){ try{ onlineCatalogAbort.abort(); }catch(_){} }
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  onlineCatalogAbort = ac;
+  const src = onlineCatalog.source || 'mangadex';
+  ensureOnlineCatalogTags(src);
   onlineCatalog.loading = true;
   onlineCatalog.error = null;
   onlineCatalog.backendMissing = false;
   if(state.view === 'library') renderLibrary();
   try{
     const tagParam = onlineCatalog.tag ? `&tag=${encodeURIComponent(onlineCatalog.tag)}` : '';
-    const url = apiEndpoint(`/api/mangadex/list?q=${encodeURIComponent(onlineCatalog.query)}&lang=${encodeURIComponent(onlineCatalog.lang)}&limit=18${tagParam}`);
-    const res = await fetch(url);
+    let path = '';
+    if(src === 'weebcentral'){
+      path = `/api/weebcentral/list?q=${encodeURIComponent(onlineCatalog.query)}${tagParam}`;
+    } else if(src === 'dynasty'){
+      path = `/api/dynasty/list?q=${encodeURIComponent(onlineCatalog.query)}${tagParam}`;
+    } else {
+      path = `/api/mangadex/list?q=${encodeURIComponent(onlineCatalog.query)}&lang=${encodeURIComponent(onlineCatalog.lang)}&limit=18${tagParam}`;
+    }
+    const res = await fetch(apiEndpoint(path), ac ? { signal: ac.signal } : undefined);
+    if(seq !== onlineCatalogSeq) return;
     const ct = res.headers.get('content-type') || '';
     if(res.status === 404 || res.status === 405 || !ct.includes('application/json')){
       onlineCatalog.backendMissing = true;
@@ -1773,18 +1834,23 @@ async function fetchOnlineCatalogList(){
       return;
     }
     const data = await res.json();
-    if(!res.ok || !data.ok) throw new Error(data?.error || 'Could not load MangaDex catalog');
-    onlineCatalog.items = data.mangas || [];
+    if(seq !== onlineCatalogSeq) return;
+    if(!res.ok || !data.ok) throw new Error(data?.error || `Could not load ${onlineSourceLabel(src)} catalog`);
+    onlineCatalog.items = (data.mangas || []).map(x => ({ ...x, source: x.source || src }));
     onlineCatalog.unavailable = data.unavailableMatches || [];
   }catch(e){
+    if(e && e.name === 'AbortError') return;
+    if(seq !== onlineCatalogSeq) return;
     if(e && e.name === 'TypeError' && !backendBaseUrl){
       onlineCatalog.backendMissing = true;
     } else {
-      onlineCatalog.error = e.message || 'Could not reach MangaDex server';
+      onlineCatalog.error = e.message || 'Could not reach catalog server';
     }
   }finally{
-    onlineCatalog.loading = false;
-    if(state.view === 'library') renderLibrary();
+    if(seq === onlineCatalogSeq){
+      onlineCatalog.loading = false;
+      if(state.view === 'library') renderLibrary();
+    }
   }
 }
 
@@ -1792,12 +1858,23 @@ function toggleOnlineCatalog(){
   onlineCatalogOpen = !onlineCatalogOpen;
   if(onlineCatalogOpen){
     driveCatalogOpen = false;
-    ensureOnlineCatalogTags();
+    ensureOnlineCatalogTags(onlineCatalog.source);
     if(!onlineCatalog.items.length && !onlineCatalog.loading && !onlineCatalog.backendMissing){
       fetchOnlineCatalogList();
     }
   }
   renderLibrary();
+}
+
+function onlineSeriesDetailEndpoint(source, seriesId, refresh = false){
+  const qRefresh = refresh ? 'refresh=1' : '';
+  if(source === 'weebcentral'){
+    return apiEndpoint(`/api/weebcentral/manga?id=${encodeURIComponent(seriesId)}${qRefresh ? '&' + qRefresh : ''}`);
+  }
+  if(source === 'dynasty'){
+    return apiEndpoint(`/api/dynasty/manga/${encodeURIComponent(seriesId)}${qRefresh ? '?' + qRefresh : ''}`);
+  }
+  return apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(seriesId)}?lang=${encodeURIComponent(onlineCatalog.lang || 'en')}${qRefresh ? '&' + qRefresh : ''}`);
 }
 
 function openOnlinePreviewModal(mdMangaId, isUnavailable = false){
@@ -1806,63 +1883,105 @@ function openOnlinePreviewModal(mdMangaId, isUnavailable = false){
     || (onlineCatalog.items || []).find(x => x.id === mdMangaId)
     || (onlineCatalog.unavailable || []).find(x => x.id === mdMangaId);
   if(!item) return;
+  const src = item.source || onlineCatalog.source || 'mangadex';
   const o = makeOverlay('onlinePreviewModal', 'min(580px,95vw)');
   const box = o.querySelector('.modal');
   const coverSrc = mdCoverUrl(item.coverLargeUrl || item.coverUrl);
-  const inLib = findOnlineSeriesManga(item.id);
-  const metaParts = [
-    item.author ? `By ${item.author}` : '',
-    item.year ? String(item.year) : '',
-    item.status ? item.status.charAt(0).toUpperCase() + item.status.slice(1) : '',
-    item.originalLanguage ? `Orig: ${mdLangLabel(item.originalLanguage)}` : ''
-  ].filter(Boolean).join(' · ');
-  const chInfo = isUnavailable
-    ? (item.latestOverall ? `Latest: Ch. ${item.latestOverall}` : `Not in ${mdLangLabel(onlineCatalog.lang)}`)
-    : [item.latestChapter ? `Latest: Ch. ${item.latestChapter}` : '', item.hostedChapters ? `${item.hostedChapters} ch in ${mdLangLabel(onlineCatalog.lang)}` : ''].filter(Boolean).join(' · ');
-  const tagChips = (item.tags && item.tags.length ? item.tags : (item.genres || []).map(g => ({ id: '', name: g })))
-    .map(t => `<button class="online-genre-chip" data-prev-tag-id="${esc(t.id || '')}" data-prev-tag-name="${esc(t.name)}">${esc(t.name)}</button>`)
-    .join('');
-  const langButtons = isUnavailable && (item.langStats || []).length
-    ? `<div style="font-size:12px;color:var(--dim);margin-top:4px">Available translations (tap to read):</div>
-       <div style="display:flex;gap:6px;flex-wrap:wrap">${item.langStats.map(ls =>
-         `<button class="btn primary" style="padding:6px 10px;font-size:12px" data-prev-lang="${esc(ls.lang)}">${esc(mdLangLabel(ls.lang))}${ls.latestLabel ? ` · Ch. ${esc(ls.latestLabel)}` : ''}</button>`
-       ).join('')}</div>`
-    : '';
-  box.innerHTML = `
-    <div class="online-preview-head">
-      ${coverSrc ? `<img class="online-preview-cover" src="${esc(coverSrc)}" referrerpolicy="no-referrer" alt="">` : `<div class="online-preview-cover" style="display:grid;place-items:center;font-size:32px">🌐</div>`}
-      <div class="online-preview-meta">
-        <h3 style="margin:0;line-height:1.25">${esc(item.title)}</h3>
-        ${metaParts ? `<div class="dim" style="font-size:12px">${esc(metaParts)}</div>` : ''}
-        ${chInfo ? `<div style="font-size:12px;font-weight:700;color:var(--accent)">${esc(chInfo)}</div>` : ''}
-        ${tagChips ? `<div class="online-genre-row">${tagChips}</div>` : ''}
+  const proxyCover = (src === 'weebcentral' || src === 'dynasty') && (item.coverLargeUrl || item.coverUrl)
+    ? altProxyPageUrl(src, item.coverLargeUrl || item.coverUrl) : '';
+  const inLib = findOnlineSeriesManga(item.id, src);
+
+  const renderPreviewContent = () => {
+    const metaParts = [
+      onlineSourceLabel(src),
+      item.author ? `By ${item.author}` : '',
+      item.year ? String(item.year) : '',
+      item.status ? item.status.charAt(0).toUpperCase() + item.status.slice(1) : '',
+      src === 'mangadex' && item.originalLanguage ? `Orig: ${mdLangLabel(item.originalLanguage)}` : ''
+    ].filter(Boolean).join(' · ');
+    const chInfo = isUnavailable
+      ? (item.latestOverall ? `Latest: Ch. ${item.latestOverall}` : `Not in ${mdLangLabel(onlineCatalog.lang)}`)
+      : [
+          item.latestChapter ? `Latest: Ch. ${item.latestChapter}` : '',
+          item.hostedChapters ? `${item.hostedChapters} ch${src === 'mangadex' ? ` in ${mdLangLabel(onlineCatalog.lang)}` : ''}` : ''
+        ].filter(Boolean).join(' · ');
+    const tagChips = (item.tags && item.tags.length ? item.tags : (item.genres || []).map(g => ({ id: '', name: g })))
+      .map(t => `<button class="online-genre-chip" data-prev-tag-id="${esc(t.id || '')}" data-prev-tag-name="${esc(t.name)}">${esc(t.name)}</button>`)
+      .join('');
+    const langButtons = isUnavailable && (item.langStats || []).length
+      ? `<div style="font-size:12px;color:var(--dim);margin-top:4px">Available translations (tap to read):</div>
+         <div style="display:flex;gap:6px;flex-wrap:wrap">${item.langStats.map(ls =>
+           `<button class="btn primary" style="padding:6px 10px;font-size:12px" data-prev-lang="${esc(ls.lang)}">${esc(mdLangLabel(ls.lang))}${ls.latestLabel ? ` · Ch. ${esc(ls.latestLabel)}` : ''}</button>`
+         ).join('')}</div>`
+      : '';
+    const coverImgTag = coverSrc
+      ? `<img class="online-preview-cover" src="${esc(coverSrc)}"${proxyCover ? ` data-alt-fallback="${esc(proxyCover)}" onerror="if(this.dataset.altFallback&&this.src!==this.dataset.altFallback){this.src=this.dataset.altFallback;}"` : ''} referrerpolicy="no-referrer" alt="">`
+      : `<div class="online-preview-cover" style="display:grid;place-items:center;font-size:32px">🌐</div>`;
+    box.innerHTML = `
+      <div class="online-preview-head">
+        ${coverImgTag}
+        <div class="online-preview-meta">
+          <h3 style="margin:0;line-height:1.25">${esc(item.title)}</h3>
+          ${metaParts ? `<div class="dim" style="font-size:12px">${esc(metaParts)}</div>` : ''}
+          ${chInfo ? `<div style="font-size:12px;font-weight:700;color:var(--accent)">${esc(chInfo)}</div>` : ''}
+          ${tagChips ? `<div class="online-genre-row">${tagChips}</div>` : ''}
+        </div>
       </div>
-    </div>
-    <div class="online-preview-desc">${item.description ? esc(item.description) : '<span class="dim">No synopsis available on MangaDex.</span>'}</div>
-    ${langButtons}
-    <div class="actions">
-      <button class="btn" data-prev-close>Close</button>
-      ${!isUnavailable ? `
-        ${inLib
-          ? `<button class="btn" data-prev-open-lib="${esc(inLib.id)}">✓ Open in Library</button>`
-          : `<button class="btn" data-prev-add>＋ Add to Library</button>`}
-        <button class="btn primary" data-prev-read>▶ Read Now</button>
-      ` : ''}
-    </div>
-  `;
+      <div class="online-preview-desc">${item.description ? esc(item.description) : (item._fetchingMeta ? '<span class="dim">Loading synopsis &amp; chapter list…</span>' : `<span class="dim">No synopsis available on ${esc(onlineSourceLabel(src))}.</span>`)}</div>
+      ${langButtons}
+      <div class="actions">
+        <button class="btn" data-prev-close>Close</button>
+        ${!isUnavailable ? `
+          ${inLib
+            ? `<button class="btn" data-prev-open-lib="${esc(inLib.id)}">✓ Open in Library</button>`
+            : `<button class="btn" data-prev-add>＋ Add to Library</button>`}
+          <button class="btn primary" data-prev-read>▶ Read Now</button>
+        ` : ''}
+      </div>
+    `;
+  };
+  renderPreviewContent();
+
+  if(!item.description && (src === 'weebcentral' || src === 'dynasty') && !item._fetchingMeta){
+    item._fetchingMeta = true;
+    renderPreviewContent();
+    fetch(onlineSeriesDetailEndpoint(src, item.id, false))
+      .then(r => r.json())
+      .then(d => {
+        if(d && d.ok && d.manga){
+          if(d.manga.description) item.description = d.manga.description;
+          if(d.manga.author) item.author = d.manga.author;
+          if(d.manga.genres?.length) item.genres = d.manga.genres;
+          if(d.manga.tags?.length) item.tags = d.manga.tags;
+          if(d.totalChapters) item.hostedChapters = d.totalChapters;
+          const lv = d.volumes?.[d.volumes.length - 1];
+          const lc = lv?.chapters?.[lv.chapters.length - 1];
+          if(lc && lc.num !== undefined) item.latestChapter = String(lc.num);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        item._fetchingMeta = false;
+        if(document.body.contains(box)) renderPreviewContent();
+      });
+  }
+
   box.addEventListener('click', e => {
     if(e.target.closest('[data-prev-close]')){ o.remove(); return; }
     const tagBtn = e.target.closest('[data-prev-tag-name]');
     if(tagBtn){
       const tid = tagBtn.dataset.prevTagId;
       const tname = tagBtn.dataset.prevTagName;
-      const matchedTag = tid || (onlineCatalog.tags.find(x => x.name.toLowerCase() === tname.toLowerCase())?.id || '');
+      const matchedTag = (onlineCatalog.tags.find(x => x.id === tid || x.name.toLowerCase() === tname.toLowerCase())?.id) || '';
       if(matchedTag){
         onlineCatalog.tag = matchedTag;
         o.remove();
         fetchOnlineCatalogList();
       } else {
-        showToastText(`Genre: ${tname}`);
+        onlineCatalog.query = tname;
+        onlineCatalog.tag = '';
+        o.remove();
+        fetchOnlineCatalogList();
       }
       return;
     }
@@ -1870,7 +1989,7 @@ function openOnlinePreviewModal(mdMangaId, isUnavailable = false){
     if(langBtn){
       const nextLang = langBtn.dataset.prevLang;
       o.remove();
-      addOrOpenOnlineSeries(item.id, true, nextLang);
+      addOrOpenOnlineSeries(item.id, true, nextLang, src);
       return;
     }
     const libBtn = e.target.closest('[data-prev-open-lib]');
@@ -1882,12 +2001,12 @@ function openOnlinePreviewModal(mdMangaId, isUnavailable = false){
     }
     if(e.target.closest('[data-prev-add]')){
       o.remove();
-      addOrOpenOnlineSeries(item.id, false);
+      addOrOpenOnlineSeries(item.id, false, '', src);
       return;
     }
     if(e.target.closest('[data-prev-read]')){
       o.remove();
-      addOrOpenOnlineSeries(item.id, true);
+      addOrOpenOnlineSeries(item.id, true, '', src);
     }
   });
 }
@@ -1922,49 +2041,56 @@ function showUnavailableLangModal(title, targetLang, langStats, latestOverall, o
       const nextLang = pick.dataset.mdPickLang;
       o.remove();
       onlineCatalog.lang = nextLang;
-      addOrOpenOnlineSeries(mdMangaId, openReaderNow, nextLang);
+      addOrOpenOnlineSeries(mdMangaId, openReaderNow, nextLang, 'mangadex');
     }
   });
 }
 
-async function addOrOpenOnlineSeries(mdMangaId, openReaderNow = false, langOverride = ''){
+async function addOrOpenOnlineSeries(mdMangaId, openReaderNow = false, langOverride = '', sourceOverride = ''){
   if(!mdMangaId) return;
+  const src = sourceOverride || onlineCatalog.source || 'mangadex';
   const targetLang = String(langOverride || onlineCatalog.lang || 'en').toLowerCase();
-  if(langOverride && onlineCatalog.lang !== targetLang){
+  if(src === 'mangadex' && langOverride && onlineCatalog.lang !== targetLang){
     onlineCatalog.lang = targetLang;
   }
-  showToastText('🌐 Fetching chapter list…');
+  showToastText(`🌐 Fetching ${onlineSourceLabel(src)} chapters…`);
   try{
-    const url = apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(mdMangaId)}?lang=${encodeURIComponent(targetLang)}`);
+    const url = src === 'mangadex'
+      ? apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(mdMangaId)}?lang=${encodeURIComponent(targetLang)}`)
+      : onlineSeriesDetailEndpoint(src, mdMangaId, false);
     const res = await fetch(url);
     const ct = res.headers.get('content-type') || '';
     if(!ct.includes('application/json')){
       onlineCatalog.backendMissing = true;
       renderLibrary();
-      await uiAlert('Online browsing needs a running ErlanYomi backend server (static GitHub Pages cannot query MangaDex search directly).');
+      await uiAlert('Online browsing needs a running ErlanYomi backend server (static GitHub Pages cannot query external catalogs directly).');
       return;
     }
     const data = await res.json();
     if(!res.ok || !data.ok) throw new Error(data?.error || 'Could not load manga chapters');
     if(!data.volumes || !data.volumes.length){
-      showUnavailableLangModal(
-        data.manga?.title,
-        targetLang,
-        data.langStats || [],
-        data.latestOverall || data.manga?.lastChapter,
-        data.manga?.originalLanguage,
-        mdMangaId,
-        openReaderNow
-      );
+      if(src === 'mangadex'){
+        showUnavailableLangModal(
+          data.manga?.title,
+          targetLang,
+          data.langStats || [],
+          data.latestOverall || data.manga?.lastChapter,
+          data.manga?.originalLanguage,
+          mdMangaId,
+          openReaderNow
+        );
+      } else {
+        await uiAlert(`No readable chapters were found for this series on ${onlineSourceLabel(src)}.`);
+      }
       return;
     }
-    let m = findOnlineSeriesManga(mdMangaId);
+    let m = findOnlineSeriesManga(mdMangaId, src);
     let addedNow = false;
     if(!m){
-      m = emptyManga(data.manga?.title || 'MangaDex Series');
-      m.sourceType = 'mangadex';
+      m = emptyManga(data.manga?.title || `${onlineSourceLabel(src)} Series`);
+      m.sourceType = src;
       m.mdMangaId = mdMangaId;
-      m.mdLang = targetLang;
+      m.mdLang = src === 'mangadex' ? targetLang : 'en';
       m.author = data.manga?.author || '';
       m.coverKey = data.manga?.coverUrl || null;
       m.mdCoverUrl = data.manga?.coverUrl || null;
@@ -1972,7 +2098,7 @@ async function addOrOpenOnlineSeries(mdMangaId, openReaderNow = false, langOverr
       state.mangas.unshift(m);
       addedNow = true;
     } else {
-      m.mdLang = targetLang;
+      if(src === 'mangadex') m.mdLang = targetLang;
       mergeOnlineVolumesIntoManga(m, data);
     }
     state.currentMangaId = m.id;
@@ -1983,22 +2109,25 @@ async function addOrOpenOnlineSeries(mdMangaId, openReaderNow = false, langOverr
       openManga(m.id);
     } else {
       renderLibrary();
-      showToastText(addedNow ? `🌐 Added "${m.title}" (${data.totalChapters} ch · 0 B local)` : `✓ "${m.title}" synced`);
+      showToastText(addedNow ? `🌐 Added "${m.title}" (${data.totalChapters} ch · ${onlineSourceLabel(src)})` : `✓ "${m.title}" synced`);
     }
   }catch(e){
-    await uiAlert('Could not load MangaDex series: ' + (e.message || 'error'));
+    await uiAlert(`Could not load ${onlineSourceLabel(src)} series: ` + (e.message || 'error'));
   }
 }
 
 async function syncOnlineManga(id){
   const m = state.mangas.find(x => x.id === id);
-  if(!m || m.sourceType !== 'mangadex' || !m.mdMangaId) return;
-  showToastText('🔄 Checking MangaDex for new chapters…');
+  if(!m || !isOnlineSource(m.sourceType) || !m.mdMangaId) return;
+  const src = m.sourceType;
+  showToastText(`🔄 Checking ${onlineSourceLabel(src)} for new chapters…`);
   try{
-    const url = apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(m.mdMangaId)}?lang=${encodeURIComponent(m.mdLang || 'en')}&refresh=1`);
+    const url = src === 'mangadex'
+      ? apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(m.mdMangaId)}?lang=${encodeURIComponent(m.mdLang || 'en')}&refresh=1`)
+      : onlineSeriesDetailEndpoint(src, m.mdMangaId, true);
     const res = await fetch(url);
     const ct = res.headers.get('content-type') || '';
-    if(!ct.includes('application/json')) throw new Error('Backend server required to sync MangaDex chapters');
+    if(!ct.includes('application/json')) throw new Error(`Backend server required to sync ${onlineSourceLabel(src)} chapters`);
     const data = await res.json();
     if(!res.ok || !data.ok) throw new Error(data?.error || 'Sync failed');
     const prevCh = m.volumes.reduce((s, v) => s + v.chapters.length, 0);
@@ -2015,7 +2144,7 @@ async function syncOnlineManga(id){
 async function syncDriveManga(id){
   const m = state.mangas.find(x => x.id === id);
   if(!m) return;
-  if(m.sourceType === 'mangadex') return syncOnlineManga(id);
+  if(isOnlineSource(m.sourceType)) return syncOnlineManga(id);
   if(m.sourceType !== 'gdrive') return;
   showToastText('🔄 Checking Drive for new chapters…');
   try{
@@ -2053,14 +2182,18 @@ async function renderLibrary(){
     const pct = progressPct(m);
     const lastRead = m.lastReadAt ? relTime(m.lastReadAt) : 'Not read yet';
     const badge = m.sourceType === 'mangadex'
-      ? '<span class="badge online">🌐 Online · 0B</span>'
-      : (m.sourceType === 'gdrive'
-          ? '<span class="badge gdrive">☁️ Drive · 0B</span>'
-          : (m.sourceType === 'folder'
-              ? '<span class="badge linked">🔗 folder</span>'
-              : (m.sourceType === 'uploaded'
-                  ? '<span class="badge uploaded">📦 uploaded</span>'
-                  : '<span class="badge missing">⚠ no files</span>')));
+      ? '<span class="badge online">🌐 MangaDex · 0B</span>'
+      : (m.sourceType === 'weebcentral'
+          ? '<span class="badge online">📚 WeebCentral · 0B</span>'
+          : (m.sourceType === 'dynasty'
+              ? '<span class="badge online">🌸 Dynasty · 0B</span>'
+              : (m.sourceType === 'gdrive'
+                  ? '<span class="badge gdrive">☁️ Drive · 0B</span>'
+                  : (m.sourceType === 'folder'
+                      ? '<span class="badge linked">🔗 folder</span>'
+                      : (m.sourceType === 'uploaded'
+                          ? '<span class="badge uploaded">📦 uploaded</span>'
+                          : '<span class="badge missing">⚠ no files</span>')))));
     const coverHTML = m.coverKey
       ? `<img src="" data-cover="${esc(m.coverKey)}" data-mid="${m.id}" alt="" referrerpolicy="no-referrer">`
       : `<div class="nofile">${m.sourceType === 'none'
@@ -2071,7 +2204,7 @@ async function renderLibrary(){
     if(m.rating > 0) metaTags.push(`<span class="manga-rating">${'★'.repeat(m.rating)}</span>`);
     if(m.shelf && m.shelf !== 'reading') metaTags.push(`<span class="manga-tag">${esc(SHELF_LABELS[m.shelf] || m.shelf)}</span>`);
     (m.tags || []).slice(0, 2).forEach(t => metaTags.push(`<span class="manga-tag">#${esc(t)}</span>`));
-    const isStream = m.sourceType === 'gdrive' || m.sourceType === 'mangadex';
+    const isStream = m.sourceType === 'gdrive' || isOnlineSource(m.sourceType);
     return `<div class="manga-card" data-id="${m.id}">
       <div class="manga-cover">${coverHTML}${badge}</div>
       <div class="manga-body">
@@ -2132,19 +2265,23 @@ async function renderLibrary(){
     </div>` : '';
 
   const onlineCards = (onlineCatalog.items || []).map(item => {
-    const inLib = findOnlineSeriesManga(item.id);
+    const src = item.source || onlineCatalog.source || 'mangadex';
+    const inLib = findOnlineSeriesManga(item.id, src);
     const metaBits = [
       item.author,
-      item.year || ''
+      item.year || '',
+      (!item.author && !item.year && item.status) ? item.status : ''
     ].filter(Boolean).join(' · ');
     const pillBits = [
       item.latestChapter ? `Ch. ${item.latestChapter}` : '',
       item.hostedChapters ? `${item.hostedChapters} ch` : (item.status || '')
     ].filter(Boolean).join(' · ');
     const coverSrc = mdCoverUrl(item.coverUrl);
+    const proxyCover = (src === 'weebcentral' || src === 'dynasty') && item.coverUrl
+      ? altProxyPageUrl(src, item.coverUrl) : '';
     const coverHtml = coverSrc
-      ? `<img class="drive-cat-cover" src="${esc(coverSrc)}" referrerpolicy="no-referrer" alt="">`
-      : `<div class="drive-cat-cover">🌐</div>`;
+      ? `<img class="drive-cat-cover" src="${esc(coverSrc)}"${proxyCover ? ` data-alt-fallback="${esc(proxyCover)}" onerror="if(this.dataset.altFallback&&this.src!==this.dataset.altFallback){this.src=this.dataset.altFallback;}"` : ''} referrerpolicy="no-referrer" alt="">`
+      : `<div class="drive-cat-cover">${src === 'dynasty' ? '🌸' : (src === 'weebcentral' ? '📚' : '🌐')}</div>`;
     const genreHtml = (item.tags && item.tags.length ? item.tags : (item.genres || []).map(g => ({ id: '', name: g })))
       .slice(0, 4)
       .map(t => `<button type="button" class="online-genre-chip" data-act="filterOnlineGenre" data-tag-id="${esc(t.id || '')}" data-tag-name="${esc(t.name)}" title="Filter by ${esc(t.name)}">${esc(t.name)}</button>`)
@@ -2160,10 +2297,10 @@ async function renderLibrary(){
         ${item.description ? `<div class="online-desc-snip">${esc(item.description)}</div>` : ''}
         ${genreHtml ? `<div class="online-genre-row">${genreHtml}</div>` : ''}
         <div class="drive-cat-actions">
-          <button class="btn primary" data-act="readOnlineSeries" data-md-id="${esc(item.id)}">▶ Read</button>
+          <button class="btn primary" data-act="readOnlineSeries" data-md-id="${esc(item.id)}" data-src="${esc(src)}">▶ Read</button>
           ${inLib
             ? `<button class="btn" data-act="openManga" data-id="${esc(inLib.id)}">✓ Added</button>`
-            : `<button class="btn" data-act="addOnlineSeries" data-md-id="${esc(item.id)}">+ Add</button>`}
+            : `<button class="btn" data-act="addOnlineSeries" data-md-id="${esc(item.id)}" data-src="${esc(src)}">+ Add</button>`}
           <button class="btn" data-act="previewOnlineSeries" data-md-id="${esc(item.id)}">ℹ Info</button>
         </div>
       </div>
@@ -2206,34 +2343,60 @@ async function renderLibrary(){
   const langOpts = baseLangPairs
     .map(([code, lbl]) => `<option value="${code}"${onlineCatalog.lang===code?' selected':''}>${lbl}</option>`).join('');
 
-  const genreOpts = `<option value="">All Genres</option>` + (onlineCatalog.tags || [])
+  const activeSourceTags = (onlineCatalog.tagsBySource[onlineCatalog.source] && onlineCatalog.tagsBySource[onlineCatalog.source].length)
+    ? onlineCatalog.tagsBySource[onlineCatalog.source]
+    : (onlineCatalog.tags || []);
+  const genreOpts = `<option value="">All Genres</option>` + activeSourceTags
     .map(t => `<option value="${esc(t.id)}"${onlineCatalog.tag===t.id?' selected':''}>${esc(t.name)}</option>`).join('');
 
+  const curSourceName = onlineSourceLabel(onlineCatalog.source);
+  const emptySourceMsg = onlineCatalog.source === 'mangadex'
+    ? `No matching manga with readable chapters in ${esc(mdLangLabel(onlineCatalog.lang))}.`
+    : `No matching manga found on ${esc(curSourceName)}.`;
   const onlineResultsHtml = onlineCards
     ? `<div class="drive-cat-grid">${onlineCards}</div>${unavailableCards ? `<div class="dim" style="font-size:11px;margin:10px 0 6px">Other matches not available in ${esc(mdLangLabel(onlineCatalog.lang))} (available translations):</div><div class="drive-cat-grid">${unavailableCards}</div>` : ''}`
     : (unavailableCards
         ? `<div class="dim" style="font-size:12px;margin:2px 0 8px">No readable chapters in <b>${esc(mdLangLabel(onlineCatalog.lang))}</b> — available translations for matching titles:</div><div class="drive-cat-grid">${unavailableCards}</div>`
-        : `<div class="dim" style="font-size:12px;padding:6px 0">No matching manga with readable chapters in ${esc(mdLangLabel(onlineCatalog.lang))}.</div>`);
+        : `<div class="dim" style="font-size:12px;padding:6px 0">${emptySourceMsg}</div>`);
+
+  const sourceSel = `<select class="lib-select" id="onlineSourceSel" aria-label="Browse source">
+    <option value="mangadex"${onlineCatalog.source==='mangadex'?' selected':''}>Source: MangaDex</option>
+    <option value="weebcentral"${onlineCatalog.source==='weebcentral'?' selected':''}>Source: WeebCentral (Complete)</option>
+    <option value="dynasty"${onlineCatalog.source==='dynasty'?' selected':''}>Source: Dynasty Scans (Yuri)</option>
+  </select>`;
+  const catalogTitle = onlineCatalog.source === 'dynasty'
+    ? '🌸 Browse Online (Dynasty Scans · Yuri)'
+    : (onlineCatalog.source === 'weebcentral'
+        ? '📚 Browse Online (WeebCentral · Complete English)'
+        : '🌐 Browse Online (MangaDex)');
+  const searchPlaceholder = onlineCatalog.source === 'dynasty'
+    ? 'Search Yuri manga on Dynasty Scans…'
+    : (onlineCatalog.source === 'weebcentral'
+        ? 'Search WeebCentral (complete English chapters)…'
+        : 'Search any manga title (leave blank for popular)…');
+  const searchRow = `<div class="online-search-row">
+      ${sourceSel}
+      <input class="lib-search" id="onlineSearchInput" type="search" placeholder="${searchPlaceholder}" value="${esc(onlineCatalog.query)}">
+      <select class="lib-select" id="onlineGenreSel" aria-label="Filter by genre">${genreOpts}</select>
+      ${onlineCatalog.source === 'mangadex' ? `<select class="lib-select" id="onlineLangSel" aria-label="Chapter language">${langOpts}</select>` : ''}
+      <button class="btn primary" id="onlineSearchBtn">Search</button>
+    </div>`;
 
   const onlineCatalogBar = onlineCatalogOpen ? `
     <div class="drive-cat-bar" id="onlineCatalogBar">
       <div class="drive-cat-head">
         <div>
-          <div class="drive-cat-title">🌐 Browse Online (MangaDex) <span class="drive-cat-pill">Live Catalog · 0 B local storage</span></div>
-          <div class="drive-cat-sub">Tap any manga card to preview synopsis &amp; genres, or filter by genre and language.</div>
+          <div class="drive-cat-title">${catalogTitle} <span class="drive-cat-pill">Live Catalog · 0 B local storage</span></div>
+          <div class="drive-cat-sub">Tap any manga card to preview synopsis &amp; genres, or switch sources if chapters are missing on MangaDex.</div>
         </div>
         <span class="grow" style="flex:1"></span>
         <button class="btn" style="padding:5px 10px;font-size:12px" data-act="closeOnlineCatalog" aria-label="Close online catalog">✕ Close</button>
       </div>
-      <div class="online-search-row">
-        <input class="lib-search" id="onlineSearchInput" type="search" placeholder="Search any manga title (leave blank for popular)…" value="${esc(onlineCatalog.query)}">
-        <select class="lib-select" id="onlineGenreSel" aria-label="Filter by genre">${genreOpts}</select>
-        <select class="lib-select" id="onlineLangSel" aria-label="Chapter language">${langOpts}</select>
-        <button class="btn primary" id="onlineSearchBtn">Search</button>
-      </div>
+      ${searchRow}
+
       ${onlineCatalog.backendMissing
         ? `<div class="online-backend-box">
-            <div><b>Static host detected (e.g. GitHub Pages):</b> MangaDex blocks direct browser search requests, so live browsing needs an ErlanYomi Node server URL. Paste a hosted ErlanYomi server URL below, or open the hosted app directly.</div>
+            <div><b>Static host detected (e.g. GitHub Pages):</b> External manga catalogs need an ErlanYomi Node server URL. Paste a hosted ErlanYomi server URL below, or open the hosted app directly.</div>
             <div class="online-backend-row">
               <input type="url" id="onlineBackendInput" placeholder="https://your-erlanyomi-server.example.com" value="${esc(backendBaseUrl)}">
               <button class="btn primary" id="onlineBackendSaveBtn">Connect</button>
@@ -2241,7 +2404,7 @@ async function renderLibrary(){
             </div>
           </div>`
         : (onlineCatalog.loading
-            ? `<div class="dim" style="font-size:12px;padding:6px 0">Loading MangaDex catalog…</div>`
+            ? `<div class="dim" style="font-size:12px;padding:6px 0">Loading ${esc(curSourceName)} catalog…</div>`
             : (onlineCatalog.error
                 ? `<div class="dim" style="font-size:12px;padding:6px 0">⚠ ${esc(onlineCatalog.error)}</div>`
                 : onlineResultsHtml))}
@@ -2256,7 +2419,7 @@ async function renderLibrary(){
         <h2>Library</h2>
         <a class="mangadex-helper" href="https://manga.danbulant.eu" target="_blank" rel="noopener noreferrer">Download manga from MangaDex →</a>
       </div>
-      <button class="btn${onlineCatalogOpen ? ' primary' : ''}" id="onlineMangaBtn" data-act="toggleOnlineCatalog" title="Search and read public manga from MangaDex">🌐 Browse Online</button>
+      <button class="btn${onlineCatalogOpen ? ' primary' : ''}" id="onlineMangaBtn" data-act="toggleOnlineCatalog" title="Search and read public manga from MangaDex, WeebCentral, or Dynasty Scans">🌐 Browse Online</button>
       <button class="btn${driveCatalogOpen ? ' primary' : ''}" id="defaultDriveBtn" data-act="toggleDriveCatalog" title="Open or close the Google Drive Default Manga catalog">☁️ Default Manga${driveMangas.length ? ` (${driveMangas.length})` : ''}</button>
       <button class="btn" data-act="importSave">📥 Import backup</button>
       <button class="btn" data-act="toggleHideRead">${libraryHideRead ? 'Show completed' : 'Hide completed'}</button>
@@ -2317,6 +2480,15 @@ async function renderLibrary(){
     onlineCatalog.lang = e.target.value || 'en';
     fetchOnlineCatalogList();
   });
+  document.getElementById('onlineSourceSel')?.addEventListener('change', e => {
+    const nextSrc = e.target.value || 'mangadex';
+    onlineCatalog.source = nextSrc;
+    onlineCatalog.tag = '';
+    ensureOnlineCatalogTags(nextSrc);
+    onlineCatalog.tags = onlineCatalog.tagsBySource[nextSrc] || [];
+    fetchOnlineCatalogList();
+  });
+
   document.getElementById('onlineBackendSaveBtn')?.addEventListener('click', () => {
     const val = document.getElementById('onlineBackendInput')?.value || '';
     if(!setBackendBaseUrl(val)){
@@ -2350,8 +2522,15 @@ async function renderLibrary(){
       const key = img.dataset.cover;
       const m = state.mangas.find(x => x.id === img.dataset.mid);
       if(!m) return;
-      if(m.sourceType === 'mangadex' || String(key).startsWith('http://') || String(key).startsWith('https://')){
+      if(isOnlineSource(m.sourceType) || String(key).startsWith('http://') || String(key).startsWith('https://')){
         img.referrerPolicy = 'no-referrer';
+        if(m.sourceType === 'weebcentral' || m.sourceType === 'dynasty'){
+          const fallback = altProxyPageUrl(m.sourceType, key);
+          img.onerror = () => {
+            img.onerror = null;
+            if(img.src !== fallback) img.src = fallback;
+          };
+        }
         img.src = mdCoverUrl(key);
       } else if(m.sourceType === 'gdrive' || String(key).startsWith('gdrive:')){
         const directUrl = driveDirectImageUrl(key);
@@ -2787,12 +2966,36 @@ function openStructure(id){
         const k=`${v.num}:${c.num}`, rd=isRead(v.num,c.num), cur=(m.volume===v.num&&m.chapter===c.num);
         const t=chReadMs(m,v.num,c.num), cn=cmap[k]||0;
         const meta2=[prefs.pages&&c.pageCount?`${c.pageCount}p`:'',prefs.time&&t>0?`⏱ ${fmtDur(t)}`:'',prefs.counts&&cn>0?`🔢 ${cn}`:''].filter(Boolean).join(' · ');
-        const img=(showThumb && (m.sourceType!=='mangadex' || c.keys?.[0]))?`<div class="st-img"><img ${urls[k]?`src="${urls[k]}"`:''} data-v="${v.num}" data-c="${c.num}" alt=""><span class="st-badge">${cur?'<i>▶ NOW</i>':''}${rd?'<i>✓</i>':''}</span></div>`:'';
+        const img=(showThumb && (!isOnlineSource(m.sourceType) || c.keys?.[0]))?`<div class="st-img"><img ${urls[k]?`src="${urls[k]}"`:''} data-v="${v.num}" data-c="${c.num}" alt=""><span class="st-badge">${cur?'<i>▶ NOW</i>':''}${rd?'<i>✓</i>':''}</span></div>`:'';
         return `<div class="st-card${cur?' cur':''}${rd?' read':''}" data-st-open data-v="${v.num}" data-c="${c.num}">${img}<div class="st-info"><b>Ch ${c.num}</b>${c.name?' · '+esc(c.name):''}${!showThumb&&cur?' <i>▶ now</i>':''}${meta2?`<div class="st-meta">${meta2}</div>`:''}</div><div style="display:flex;gap:4px;padding:0 6px 6px"><button class="st-readbtn" style="margin:0;flex:1" data-st-read data-v="${v.num}" data-c="${c.num}">${rd?'✓ Read':'Mark read'}</button>${c.keys?.[0]?`<button class="st-readbtn" style="margin:0;flex:0 0 auto" data-st-cover data-v="${v.num}" data-c="${c.num}" title="Use page 1 as manga cover">🖼</button>`:''}</div></div>`;
       }).join(''):'';
       return `<div class="st-vol"><button class="st-vtoggle" data-st-collapse="${v.num}">${open?'▾':'▸'} Volume ${v.num}</button><span class="st-vmeta">${meta}</span><button class="btn st-mini" data-st-volread="${v.num}">${vRead===v.chapters.length&&v.chapters.length?'Mark unread':'Mark all read'}</button></div><div class="st-bar"><div style="width:${vPct}%"></div></div>${open?`<div class="${prefs.view==='list'?'st-list':'st-grid'}" style="--st-min:${sizes[prefs.size]}px">${cards}</div>`:''}`;
     }).join('');
     const cur=curChapter(m);
+    let gapSummary = '';
+    const gaps = [];
+    m.volumes.forEach(v => {
+      const sorted = v.chapters.slice().sort((a,b) => a.num - b.num);
+      for(let i=0; i<sorted.length-1; i++){
+        const curCh = sorted[i].num;
+        const nextCh = sorted[i+1].num;
+        if(nextCh - curCh > 1.5){
+          gaps.push(`Vol ${v.num}: Ch ${curCh} → Ch ${nextCh}`);
+        }
+      }
+    });
+    if(gaps.length){
+      gapSummary = `<div style="background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);padding:10px 12px;border-radius:10px;margin-bottom:12px;font-size:12px;color:#fca5a5">
+        <b>⚠️ Chapter Gap Detected (${gaps.length}):</b> ${gaps.slice(0,3).join(' · ')}${gaps.length>3?'…':''}
+        <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+          ${m.sourceType==='mangadex'?`<button class="btn primary" style="padding:5px 9px;font-size:11px" data-st-check-groups>🔍 Check All Languages</button>`:''}
+          <button class="btn" style="padding:5px 9px;font-size:11px" data-st-search-alt="weebcentral">📚 Find on WeebCentral</button>
+          <button class="btn" style="padding:5px 9px;font-size:11px" data-st-search-alt="dynasty">🌸 Find on Dynasty (Yuri)</button>
+          <button class="btn" style="padding:5px 9px;font-size:11px" data-st-add-placeholder>➕ Placeholder</button>
+        </div>
+      </div>`;
+    }
+
     box.innerHTML=`<div class="rs-head"><h3>${esc(m.title)} · Structure</h3><button class="btn" data-close-structure>✕</button></div>
       <div class="st-tiles">
         <div class="st-tile"><b>${m.volumes.length}</b><span>volumes</span></div>
@@ -2803,6 +3006,7 @@ function openStructure(id){
         <div class="st-tile"><b>${totCounts}</b><span>counts</span></div>
       </div>
       <div class="st-bar"><div style="width:${pct}%"></div></div>
+      ${gapSummary}
       ${m.volumes.length?`<div class="actions" style="justify-content:flex-start;margin:0"><button class="btn primary" data-st-continue>▶ Continue · Vol ${m.volume} · Ch ${m.chapter}${m.page?' · p. '+m.page:''}</button><button class="btn" data-st-all="collapse">Collapse all</button><button class="btn" data-st-all="expand">Expand all</button></div>`:''}
       <div class="st-controls">
         <div class="st-group">View ${chip('view','grid','Grid')}${chip('view','list','List')}</div>
@@ -2817,10 +3021,65 @@ function openStructure(id){
     box.scrollTop=scroll;
   };
   const refreshLib=()=>{ if(state.view==='library') renderLibrary(); };
-  box.addEventListener('click',e=>{
+  box.addEventListener('click',async e=>{
     const t=e.target;let b;
     if(t.closest('[data-close-structure]')){o.remove();return;}
+    const altBtn = t.closest('[data-st-search-alt]');
+    if(altBtn){
+      const nextSrc = altBtn.dataset.stSearchAlt;
+      o.remove();
+      onlineCatalogOpen = true;
+      driveCatalogOpen = false;
+      onlineCatalog.source = nextSrc;
+      onlineCatalog.query = m.title || '';
+      onlineCatalog.tag = '';
+      ensureOnlineCatalogTags(nextSrc);
+      if(state.view !== 'library') setView('library');
+      fetchOnlineCatalogList();
+      return;
+    }
+    if(t.closest('[data-st-check-groups]')){
+      showToastText('🔍 Checking all scanlation groups & languages…');
+      try{
+        const res = await fetch(apiEndpoint(`/api/mangadex/all-groups/${encodeURIComponent(m.mdMangaId || m.id)}`));
+        const json = await res.json();
+        if(!json.ok || !json.languages) throw new Error('Failed to load groups');
+        const altO = makeOverlay('allGroupsModal', 'min(500px,92vw)');
+        const altBox = altO.querySelector('.modal');
+        const langRows = json.languages.map(l=>`<div><b>${esc(l.lang.toUpperCase())}</b>: ${l.count} chapters${l.external?` (${l.external} external link-outs)`:''} <div class="dim" style="font-size:11px">Chapters: ${esc(l.chapters.slice(0,15).join(', '))}…</div></div>`).join('');
+        altBox.innerHTML=`<h3>All groups &amp; translations for “${esc(m.title)}”</h3>
+          <div class="help-body" style="max-height:55vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px">${langRows||'<p class="dim">No alternative translations found on MangaDex.</p>'}</div>
+          <div class="actions"><button class="btn primary" data-ag-close>Close</button></div>`;
+        altBox.addEventListener('click', ev => { if(ev.target.closest('[data-ag-close]')) altO.remove(); });
+      }catch(err){
+        showToastText('Could not check alternative groups: ' + err.message);
+      }
+      return;
+    }
+    if(t.closest('[data-st-add-placeholder]')){
+      const vNumStr = await uiPrompt('Enter volume number for missing chapter:', '1', 'Add Placeholder Chapter');
+      if(vNumStr === null) return;
+      const chNumStr = await uiPrompt('Enter chapter number (e.g. 6):', '', 'Add Placeholder Chapter');
+      if(chNumStr === null) return;
+      const chNum = Number(chNumStr);
+      const vNum = Number(vNumStr) || 1;
+      if(!Number.isFinite(chNum)){ showToastText('Invalid chapter number'); return; }
+      let vol = m.volumes.find(x => x.num === vNum);
+      if(!vol){
+        vol = { num: vNum, chapters: [] };
+        m.volumes.push(vol);
+        m.volumes.sort((a,b)=>a.num-b.num);
+      }
+      if(vol.chapters.some(c => c.num === chNum)){ showToastText('Chapter already exists'); return; }
+      const svgUrl = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900"><rect width="100%" height="100%" fill="#1a1e29"/><text x="50%\" y="50%" fill="#9db5ff" font-size="28" text-anchor="middle">Placeholder Chapter ${chNum}</text><text x="50%" y="54%" fill="#8ea0c0" font-size="14" text-anchor="middle">Chapters deleted/missing on source. Add custom images if needed.</text></svg>`);
+      vol.chapters.push({ num: chNum, name: 'Placeholder (Missing Chapter)', pageCount: 1, keys: [svgUrl] });
+      vol.chapters.sort((a,b)=>a.num-b.num);
+      save(); draw(); refreshLib();
+      showToastText(`➕ Added placeholder for Vol ${vNum} Ch ${chNum}`);
+      return;
+    }
     if((b=t.closest('[data-st-pref]'))){prefs[b.dataset.stPref]=b.dataset.val;saveStructPrefs(prefs);draw();return;}
+
     if((b=t.closest('[data-st-toggle]'))){const k=b.dataset.stToggle;prefs[k]=!prefs[k];saveStructPrefs(prefs);draw();return;}
     if((b=t.closest('[data-st-collapse]'))){const n=Number(b.dataset.stCollapse);collapsed.has(n)?collapsed.delete(n):collapsed.add(n);draw();return;}
     if((b=t.closest('[data-st-all]'))){if(b.dataset.stAll==='collapse')m.volumes.forEach(v=>collapsed.add(v.num));else collapsed.clear();draw();return;}
@@ -3095,7 +3354,7 @@ function renderStats(){
         </select>
       </label>
       <button class="btn danger" data-act="resetCounts">Reset counts</button>
-      <button class="btn danger" data-act="deleteManga" data-id="${m.id}">${(m.isDefaultDrive || m.sourceType === 'mangadex') ? 'Remove from library' : 'Delete manga'}</button>
+      <button class="btn danger" data-act="deleteManga" data-id="${m.id}">${(m.isDefaultDrive || isOnlineSource(m.sourceType)) ? 'Remove from library' : 'Delete manga'}</button>
     </div>
     ${snapListHTML}`;
 
@@ -3126,7 +3385,7 @@ function renderStats(){
         const v = Number(en.target.dataset.v), chNum = Number(en.target.dataset.ch), p = Number(en.target.dataset.p);
         const chObj = m.volumes.find(x => x.num === v)?.chapters.find(x => x.num === chNum);
         if(!chObj) return;
-        if(m.sourceType === 'mangadex'){
+        if(isOnlineSource(m.sourceType)){
           await ensureChapterReady(m, chObj);
           const rawU = chObj.keys?.[p - 1];
           if(rawU){
@@ -3134,7 +3393,7 @@ function renderStats(){
             en.target.onerror = () => {
               en.target.onerror = null;
               chObj._useProxy = true;
-              en.target.src = mdProxyPageUrl(rawU);
+              en.target.src = mdProxyPageUrl(rawU, m.sourceType);
             };
             en.target.src = resolveMdPageUrl(m, chObj, rawU);
           }
@@ -3417,12 +3676,18 @@ function maxCacheSize(){
   return rs.strip ? MAX_PAGE_CACHE * 4 : MAX_PAGE_CACHE + 4;
 }
 async function ensureChapterReady(m, ch, forceRefresh = false){
-  if(!ch || m.sourceType !== 'mangadex' || !ch.mdChapterId) return;
+  if(!ch || !isOnlineSource(m?.sourceType) || !ch.mdChapterId) return;
   if(!forceRefresh && ch.keys && ch.keys.length && ch._keysFetchedAt && (Date.now() - ch._keysFetchedAt) < 8 * 60 * 1000) return;
-  const pendKey = ch.mdChapterId + (forceRefresh ? ':refresh' : '');
+  const src = m.sourceType;
+  const pendKey = `${src}:${ch.mdChapterId}${forceRefresh ? ':refresh' : ''}`;
   if(mdPendingChapters.has(pendKey)) return mdPendingChapters.get(pendKey);
   const promise = (async () => {
-    const res = await fetch(apiEndpoint(`/api/mangadex/chapter/${encodeURIComponent(ch.mdChapterId)}${forceRefresh ? '?refresh=1' : ''}`));
+    const baseEp = src === 'weebcentral'
+      ? `/api/weebcentral/chapter/${encodeURIComponent(ch.mdChapterId)}`
+      : (src === 'dynasty'
+          ? `/api/dynasty/chapter/${encodeURIComponent(ch.mdChapterId)}`
+          : `/api/mangadex/chapter/${encodeURIComponent(ch.mdChapterId)}`);
+    const res = await fetch(apiEndpoint(`${baseEp}${forceRefresh ? '?refresh=1' : ''}`));
     const ct = res.headers.get('content-type') || '';
     if(!ct.includes('application/json')) throw new Error('no-mangadex');
     const data = await res.json();
@@ -3462,7 +3727,7 @@ async function getPageFile(m, ch, page){
   } else if(m.sourceType === 'uploaded'){
     file = await idbGet(pathKey);
     if(!file) throw new Error('no-blob');
-  } else if(m.sourceType === 'mangadex' || String(pathKey).startsWith('http://') || String(pathKey).startsWith('https://')){
+  } else if(isOnlineSource(m.sourceType) || String(pathKey).startsWith('http://') || String(pathKey).startsWith('https://')){
     throw new Error('use-direct-img');
   } else if(m.sourceType === 'gdrive' || String(pathKey).startsWith('gdrive:')){
     if(driveBackendAvailable === false && !backendBaseUrl) throw new Error('use-direct-img');
@@ -3499,10 +3764,10 @@ async function getPageRenderable(m, ch, page){
   await ensureChapterReady(m, ch);
   const pathKey = ch.keys ? ch.keys[page - 1] : null;
   if(!pathKey) throw new Error('no-key');
-  const isHttp = m.sourceType === 'mangadex' || String(pathKey).startsWith('http://') || String(pathKey).startsWith('https://');
+  const isHttp = isOnlineSource(m.sourceType) || String(pathKey).startsWith('http://') || String(pathKey).startsWith('https://');
   const isDrive = m.sourceType === 'gdrive' || String(pathKey).startsWith('gdrive:');
   if(isHttp){
-    return { url: resolveMdPageUrl(m, ch, pathKey), rawUrl: pathKey, isDirect: true, isMangaDex: m.sourceType === 'mangadex' };
+    return { url: resolveMdPageUrl(m, ch, pathKey), rawUrl: pathKey, isDirect: true, isMangaDex: isOnlineSource(m.sourceType) };
   }
   if(isDrive && driveBackendAvailable === false && !backendBaseUrl){
     return { url: driveDirectImageUrl(pathKey), isDirect: true };
@@ -3512,7 +3777,7 @@ async function getPageRenderable(m, ch, page){
     return { blob, isDirect: false };
   }catch(err){
     if(err && err.message === 'use-direct-img'){
-      if(isHttp) return { url: resolveMdPageUrl(m, ch, pathKey), rawUrl: pathKey, isDirect: true, isMangaDex: m.sourceType === 'mangadex' };
+      if(isHttp) return { url: resolveMdPageUrl(m, ch, pathKey), rawUrl: pathKey, isDirect: true, isMangaDex: isOnlineSource(m.sourceType) };
       if(isDrive) return { url: driveDirectImageUrl(pathKey), isDirect: true };
     }
     throw err;
@@ -3547,11 +3812,11 @@ async function loadDirectReaderImage(entry, m, ch, pageNum){
   try{
     return await loadImageWithEvents(img, entry.url);
   }catch(_){
-    if(m && m.sourceType === 'mangadex' && ch && entry.rawUrl){
+    if(m && isOnlineSource(m.sourceType) && ch && entry.rawUrl){
       if(!ch._useProxy){
         ch._useProxy = true;
         try{
-          return await loadImageWithEvents(img, mdProxyPageUrl(entry.rawUrl));
+          return await loadImageWithEvents(img, mdProxyPageUrl(entry.rawUrl, m.sourceType));
         }catch(__){}
       }
       if(ch.mdChapterId){
@@ -3560,7 +3825,7 @@ async function loadDirectReaderImage(entry, m, ch, pageNum){
           const refreshedRaw = ch.keys && ch.keys[pageNum - 1];
           if(refreshedRaw){
             ch._useProxy = true;
-            return await loadImageWithEvents(img, mdProxyPageUrl(refreshedRaw));
+            return await loadImageWithEvents(img, mdProxyPageUrl(refreshedRaw, m.sourceType));
           }
         }catch(___){}
       }
@@ -3613,8 +3878,8 @@ function errMsg(err){
   if(c === 'no-file')          return 'Page file missing — folder may have changed.';
   if(c === 'no-blob')          return 'Page image missing from storage.';
   if(c === 'no-drive')         return 'Could not stream page from Google Drive.';
-  if(c === 'no-mangadex')      return 'Could not load chapter pages from MangaDex (may require the Node server).';
-  if(c === 'no-mangadex-page') return 'Could not load this MangaDex page image right now.';
+  if(c === 'no-mangadex')      return 'Could not load chapter pages from the online source (may require the Node server).';
+  if(c === 'no-mangadex-page') return 'Could not load this page image right now.';
   if(c === 'no-source')        return 'No images linked for this manga.';
   return 'Could not load page.';
 }
@@ -3627,7 +3892,7 @@ function prefetchAround(m, ch, page){
   for(const p of around){
     if(p < 1 || p > n) continue;
     const pathKey = ch.keys ? ch.keys[p - 1] : null;
-    if(m.sourceType === 'mangadex' || String(pathKey || '').startsWith('http://') || String(pathKey || '').startsWith('https://')){
+    if(isOnlineSource(m.sourceType) || String(pathKey || '').startsWith('http://') || String(pathKey || '').startsWith('https://')){
       if(pathKey){
         const pre = new Image();
         pre.referrerPolicy = 'no-referrer';
@@ -3645,7 +3910,7 @@ function prefetchAround(m, ch, page){
     if(!key || pageCache.has(key)) continue;
     getPageFile(m, ch, p).catch(() => {});
   }
-  if(m.sourceType === 'mangadex' && n && page >= Math.max(1, n - 2)){
+  if(isOnlineSource(m.sourceType) && n && page >= Math.max(1, n - 2)){
     const nx = chapterNeighbor(m, 1);
     if(nx && nx.ch){
       ensureChapterReady(m, nx.ch).then(() => {
@@ -3660,7 +3925,7 @@ function prefetchAround(m, ch, page){
   }
 }
 async function preloadChapter(m, ch, fromPage){
-  if(m.sourceType === 'mangadex') return;
+  if(isOnlineSource(m.sourceType)) return;
   const n = ch.pageCount || 0;
   const doneKey = m.id + '|' + (ch.keys && ch.keys[0]);
   if(preloadDone.has(doneKey)) return;
@@ -3716,7 +3981,7 @@ function clearPaged(){
 }
 function emptyStateHTML(m, msg, code){
   const needsAccess = m.sourceType === 'folder' && (code === 'no-perm' || code === 'no-handle');
-  const isStreamErr = m.sourceType === 'mangadex' || m.sourceType === 'gdrive';
+  const isStreamErr = isOnlineSource(m.sourceType) || m.sourceType === 'gdrive';
   const main = needsAccess
     ? `<button class="btn primary" data-act="grantFolder" data-id="${m.id}">🔓 Tap to allow folder access</button>
        <div style="margin-top:8px"><button class="btn" data-act="openFolder" data-id="${m.id}">🔗 Choose folder again</button></div>
@@ -3747,7 +4012,7 @@ async function loadCurrentPage(){
     }
     return;
   }
-  if(m.sourceType === 'mangadex'){
+  if(isOnlineSource(m.sourceType)){
     if(!ch.keys || !ch.keys.length){
       clearPaged();
       if(empty){
@@ -5467,9 +5732,9 @@ function openEditMangaModal(id){
 async function deleteManga(id){
   const m = state.mangas.find(x => x.id === id);
   if(!m) return;
-  if(m.isDefaultDrive || m.sourceType === 'mangadex'){
+  if(m.isDefaultDrive || isOnlineSource(m.sourceType)){
     const hasUserData = m.events.length > 0 || m.bookmarks.length > 0 || (m.snapshots && m.snapshots.length > 0);
-    const where = m.sourceType === 'mangadex' ? '🌐 Browse Online' : '☁️ Default Manga';
+    const where = isOnlineSource(m.sourceType) ? '🌐 Browse Online' : '☁️ Default Manga';
     if(hasUserData && !(await uiConfirm(`Remove "${m.title}" from your library? Its counters and notes on this entry will be removed (you can re-add the manga anytime from ${where}).`, 'Remove manga', true))) return;
     state.mangas = state.mangas.filter(x => x.id !== id);
     if(state.currentMangaId === id) state.currentMangaId = state.mangas[0]?.id || null;
@@ -5889,13 +6154,14 @@ function handleMainAction(e){
     if(act === 'readDriveSeries'){ addOrOpenDriveSeries(btn.dataset.folderId, true); return; }
     if(act === 'toggleOnlineCatalog'){ toggleOnlineCatalog(); return; }
     if(act === 'closeOnlineCatalog'){ onlineCatalogOpen = false; renderLibrary(); return; }
-    if(act === 'addOnlineSeries'){ addOrOpenOnlineSeries(btn.dataset.mdId, false); return; }
-    if(act === 'readOnlineSeries'){ addOrOpenOnlineSeries(btn.dataset.mdId, true); return; }
+    if(act === 'addOnlineSeries'){ addOrOpenOnlineSeries(btn.dataset.mdId, false, '', btn.dataset.src || ''); return; }
+    if(act === 'readOnlineSeries'){ addOrOpenOnlineSeries(btn.dataset.mdId, true, '', btn.dataset.src || ''); return; }
     if(act === 'previewOnlineSeries'){ openOnlinePreviewModal(btn.dataset.mdId, false); return; }
     if(act === 'filterOnlineGenre'){
       const tid = btn.dataset.tagId;
       const tname = btn.dataset.tagName || '';
-      const matched = tid || (onlineCatalog.tags.find(x => x.name.toLowerCase() === tname.toLowerCase())?.id || '');
+      const pool = onlineCatalog.tagsBySource[onlineCatalog.source] || onlineCatalog.tags || [];
+      const matched = pool.find(x => x.id === tid || x.name.toLowerCase() === tname.toLowerCase())?.id || '';
       if(matched){
         onlineCatalog.tag = matched;
         fetchOnlineCatalogList();
@@ -5906,10 +6172,10 @@ function handleMainAction(e){
       return;
     }
     if(act === 'mangaMore'){ openMangaMoreModal(btn.dataset.id); return; }
-    if(act === 'switchLangAndOpenOnline'){ addOrOpenOnlineSeries(btn.dataset.mdId, true, btn.dataset.lang); return; }
+    if(act === 'switchLangAndOpenOnline'){ addOrOpenOnlineSeries(btn.dataset.mdId, true, btn.dataset.lang, 'mangadex'); return; }
     if(act === 'retryReaderPage'){
       const mm = currentManga(), cc = mm && curChapter(mm);
-      if(mm && cc && mm.sourceType === 'mangadex'){
+      if(mm && cc && isOnlineSource(mm.sourceType)){
         cc._useProxy = true;
         ensureChapterReady(mm, cc, true).catch(() => {}).finally(() => loadCurrentPage());
       } else {
@@ -5946,6 +6212,7 @@ function handleMainAction(e){
     openOnlinePreviewModal(onlineCard.dataset.onlinePreview, onlineCard.dataset.onlineUnavail === '1');
     return;
   }
+
   const chip = e.target.closest('.pinned-chip');
   if(chip){ quickCount(chip.dataset.pinId, false); return; }
   const mangaCard = e.target.closest('.manga-card');
@@ -6103,7 +6370,7 @@ async function installApp(){
 function openMangaMoreModal(id){
   const m = state.mangas.find(x => x.id === id);
   if(!m) return;
-  const isStream = m.sourceType === 'gdrive' || m.sourceType === 'mangadex';
+  const isStream = m.sourceType === 'gdrive' || isOnlineSource(m.sourceType);
   const o = makeOverlay('mangaActionsModal', 'min(360px,92vw)');
   const box = o.querySelector('.modal');
   box.innerHTML = `
@@ -6112,7 +6379,7 @@ function openMangaMoreModal(id){
       <button class="btn" data-mm-act="edit">✎ Edit title, author &amp; tags</button>
       <button class="btn" data-mm-act="fav">${m.favorite ? '★ Remove from Favorites' : '☆ Add to Favorites'}</button>
       ${isStream ? `<button class="btn" data-mm-act="sync">🔄 Sync new chapters</button>` : ''}
-      <button class="btn danger" data-mm-act="del" style="color:var(--danger)">🗑 ${(m.isDefaultDrive || m.sourceType === 'mangadex') ? 'Remove from library' : 'Delete manga'}</button>
+      <button class="btn danger" data-mm-act="del" style="color:var(--danger)">🗑 ${(m.isDefaultDrive || isOnlineSource(m.sourceType)) ? 'Remove from library' : 'Delete manga'}</button>
     </div>
     <div class="actions"><button class="btn" data-mm-close>Close</button></div>
   `;
@@ -6150,6 +6417,7 @@ async function syncAndUpgradeApp(){
     await Promise.all([
       fetch('./index.html', { cache: 'reload' }).catch(() => {}),
       fetch('./lib/mangadexParser.js', { cache: 'reload' }).catch(() => {}),
+      fetch('./lib/altSourcesParser.js', { cache: 'reload' }).catch(() => {}),
       fetch('./lib/analytics.js', { cache: 'reload' }).catch(() => {}),
       fetch('./sw.js', { cache: 'reload' }).catch(() => {})
     ]);

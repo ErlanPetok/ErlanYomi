@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import driveParser from '../lib/driveParser.js';
 import analytics from '../lib/analytics.js';
 import mangadexParser from '../lib/mangadexParser.js';
+import altSourcesParser from '../lib/altSourcesParser.js';
 
 test('extractDriveFolderId handles full URLs and bare IDs', () => {
   assert.equal(
@@ -221,6 +222,97 @@ test('mangadexParser picks clean descriptions and sorts genre/theme tags', () =>
     { id: 't-cnt', name: 'Gore', group: 'content' }
   ]);
 });
+
+test('altSourcesParser parses WeebCentral search, series, chapters, and page images', () => {
+  const searchHtml = `
+    <article class="bg-base-300 flex gap-4 p-4">
+      <a href="https://weebcentral.com/series/01J76XYFZR64N2THB4A10B44FY/Kimi-ga-Shinu-Made-Koi-wo-Shitai">
+        <source srcset="https://temp.compsci88.com/cover/small/01J76XYFZR64N2THB4A10B44FY.webp">
+      </a>
+      <a href="https://weebcentral.com/series/01J76XYFZR64N2THB4A10B44FY/Kimi-ga-Shinu-Made-Koi-wo-Shitai" class="line-clamp-1 link link-hover">Kimi ga Shinu Made Koi wo Shitai</a>
+      <div><strong>Year:</strong> <span>2018</span></div>
+      <div><strong>Status:</strong> <span>Ongoing</span></div>
+      <div><strong>Author(s): </strong> <span><a href="https://weebcentral.com/search?author=AONO+Nachi">AONO Nachi</a></span></div>
+      <div><strong>Tag(s): </strong> <span>Drama,</span> <span>Yuri</span></div>
+    </article>
+  `;
+  const searchItems = altSourcesParser.parseWeebCentralSearchHtml(searchHtml);
+  assert.equal(searchItems.length, 1);
+  assert.equal(searchItems[0].id, '01J76XYFZR64N2THB4A10B44FY/Kimi-ga-Shinu-Made-Koi-wo-Shitai');
+  assert.equal(searchItems[0].title, 'Kimi ga Shinu Made Koi wo Shitai');
+  assert.equal(searchItems[0].author, 'AONO Nachi');
+  assert.deepEqual(searchItems[0].genres, ['Drama', 'Yuri']);
+
+  const chaptersHtml = `
+    <a href="/chapters/CH3"><span>Chapter 5.5</span></a>
+    <a href="/chapters/CH2"><span>Chapter 2</span></a>
+    <a href="/chapters/CH1"><span>Chapter 1</span></a>
+  `;
+  const built = altSourcesParser.parseWeebCentralChaptersHtml(chaptersHtml);
+  assert.equal(built.totalChapters, 3);
+  assert.deepEqual(built.volumes[0].chapters.map(c => [c.num, c.mdChapterId]), [
+    [1, 'CH1'],
+    [2, 'CH2'],
+    [5.5, 'CH3']
+  ]);
+
+  const pagesHtml = `
+    <img src="/static/images/loading.svg">
+    <img src="https://official.lowee.us/manga/Test/0001-001.png">
+    <img src="https://official.lowee.us/manga/Test/0001-002.png">
+  `;
+  assert.deepEqual(altSourcesParser.parseWeebCentralPageUrls(pagesHtml), [
+    'https://official.lowee.us/manga/Test/0001-001.png',
+    'https://official.lowee.us/manga/Test/0001-002.png'
+  ]);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://official.lowee.us/manga/Test/0001-001.png', 'weebcentral'), true);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('http://127.0.0.1/bad.png', 'weebcentral'), false);
+});
+
+test('altSourcesParser parses Dynasty Scans search, series JSON, and chapter pages', () => {
+  const dsSearch = `
+    <dl><dd>
+      <a href="/series/gal_and_gal_yuri" class="name">#Gal and Gal Yuri</a>
+      by <a href="/authors/author_a">Author A</a>
+      <span class='tags'><a href="/tags/comedy" class="label">Comedy</a> <a href="/tags/yuri" class="label">Yuri</a></span>
+    </dd></dl>
+  `;
+  const list = altSourcesParser.parseDynastySearchHtml(dsSearch);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, 'gal_and_gal_yuri');
+  assert.equal(list[0].author, 'Author A');
+  assert.deepEqual(list[0].genres, ['Comedy', 'Yuri']);
+
+  const parsedSeries = altSourcesParser.parseDynastySeriesJson({
+    name: '#Gal and Gal Yuri',
+    cover: '/system/covers/1.jpg',
+    description: '<p>Two gals fall in love.</p>',
+    tags: [{ type: 'Author', name: 'Author A' }, { type: 'General', name: 'Yuri' }, { type: 'Status', name: 'Completed' }],
+    taggings: [
+      { header: 'Volume 1' },
+      { title: 'Chapter 1: Hello', permalink: 'gal_ch01' },
+      { header: 'Volume 2' },
+      { title: 'Chapter 10.5: Extra', permalink: 'gal_ch10_5' }
+    ]
+  }, 'gal_and_gal_yuri');
+  assert.equal(parsedSeries.manga.coverUrl, 'https://dynasty-scans.com/system/covers/1.jpg');
+  assert.equal(parsedSeries.manga.description, 'Two gals fall in love.');
+  assert.equal(parsedSeries.totalChapters, 2);
+  assert.equal(parsedSeries.volumes.length, 2);
+  assert.equal(parsedSeries.volumes[1].num, 2);
+  assert.equal(parsedSeries.volumes[1].chapters[0].num, 10.5);
+
+  const pgUrls = altSourcesParser.parseDynastyChapterPages({
+    pages: [{ url: '/system/releases/01.webp' }, { url: '/system/releases/02.webp' }]
+  });
+  assert.deepEqual(pgUrls, [
+    'https://dynasty-scans.com/system/releases/01.webp',
+    'https://dynasty-scans.com/system/releases/02.webp'
+  ]);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://dynasty-scans.com/system/releases/01.webp', 'dynasty'), true);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://evil.example.com/1.webp', 'dynasty'), false);
+});
+
 
 
 

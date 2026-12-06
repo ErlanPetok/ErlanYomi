@@ -15,6 +15,18 @@ const {
   summarizeFeedLanguages,
   isAllowedAtHomeUrl
 } = require('./lib/mangadexParser');
+const {
+  WEEBCENTRAL_TAGS,
+  DYNASTY_TAGS,
+  parseWeebCentralSearchHtml,
+  parseWeebCentralSeriesHtml,
+  parseWeebCentralChaptersHtml,
+  parseWeebCentralPageUrls,
+  parseDynastySearchHtml,
+  parseDynastySeriesJson,
+  parseDynastyChapterPages,
+  isAllowedAltImageUrl
+} = require('./lib/altSourcesParser');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -24,11 +36,17 @@ const DRIVE_CACHE_TTL_MS = 5 * 60 * 1000;
 const MD_LIST_TTL_MS = 5 * 60 * 1000;
 const MD_AT_HOME_TTL_MS = 8 * 60 * 1000;
 const MD_TAGS_TTL_MS = 12 * 60 * 60 * 1000;
+const ALT_LIST_TTL_MS = 5 * 60 * 1000;
+const ALT_MANGA_TTL_MS = 10 * 60 * 1000;
+const ALT_CHAPTER_TTL_MS = 10 * 60 * 1000;
 
 const driveFolderCache = new Map();
 const mdListCache = new Map();
 const mdMangaCache = new Map();
 const mdChapterCache = new Map();
+const altListCache = new Map();
+const altMangaCache = new Map();
+const altChapterCache = new Map();
 let mdTagsCache = null;
 
 app.use('/api', (req, res, next) => {
@@ -39,17 +57,33 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-async function fetchJson(url) {
+async function fetchJson(url, extraHeaders = {}) {
   const res = await fetch(url, {
     headers: {
       'User-Agent': 'ErlanYomi/1.0 (+https://github.com/ErlanPetok/ErlanYomi)',
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      ...extraHeaders
     }
   });
   if (!res.ok) {
     throw new Error(`Upstream API returned HTTP ${res.status}`);
   }
   return res.json();
+}
+
+async function fetchText(url, extraHeaders = {}) {
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+      ...extraHeaders
+    }
+  });
+  if (!res.ok) {
+    throw new Error(`Upstream page returned HTTP ${res.status}`);
+  }
+  return res.text();
 }
 
 async function getDriveManifest(folderId, forceRefresh) {
@@ -354,7 +388,415 @@ app.get('/api/mangadex/manga/:mangaId', async (req, res) => {
   }
 });
 
+app.get('/api/mangadex/all-groups/:mangaId', async (req, res) => {
+  try {
+    const mangaId = String(req.params.mangaId || '').trim();
+    if (!/^[0-9a-f-]{20,40}$/i.test(mangaId)) {
+      return res.status(400).json({ ok: false, error: 'Invalid MangaDex manga ID' });
+    }
+    const allFeed = [];
+    for (let offset = 0; offset < 1500; offset += 500) {
+      const params = new URLSearchParams();
+      params.set('limit', '500');
+      params.set('offset', String(offset));
+      params.set('includeExternalUrl', '1');
+      params.append('contentRating[]', 'safe');
+      params.append('contentRating[]', 'suggestive');
+      params.append('contentRating[]', 'erotica');
+      params.set('order[volume]', 'asc');
+      params.set('order[chapter]', 'asc');
+      const feedJson = await fetchJson(
+        `https://api.mangadex.org/manga/${encodeURIComponent(mangaId)}/feed?${params.toString()}`
+      );
+      const batch = feedJson.data || [];
+      allFeed.push(...batch);
+      if (batch.length < 500 || allFeed.length >= (feedJson.total || 0)) break;
+    }
+
+    const langMap = new Map();
+    for (const item of allFeed) {
+      const attr = item?.attributes;
+      if (!attr) continue;
+      const lang = String(attr.translatedLanguage || 'unknown').toLowerCase();
+      if (!langMap.has(lang)) langMap.set(lang, { lang, count: 0, chapters: [], external: 0 });
+      const entry = langMap.get(lang);
+      entry.count++;
+      if (attr.externalUrl) entry.external++;
+      const chNum = attr.chapter !== null && attr.chapter !== undefined ? String(attr.chapter) : '?';
+      if (entry.chapters.length < 35) entry.chapters.push(chNum);
+    }
+
+    res.json({
+      ok: true,
+      mangaId,
+      totalChaptersFetched: allFeed.length,
+      languages: [...langMap.values()]
+    });
+  } catch (err) {
+    console.error('MangaDex all-groups error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not fetch all groups feed' });
+  }
+});
+
+async function loadWeebCentralSeries(seriesId, slug = 'series', forceRefresh = false) {
+  const cleanId = String(seriesId || '').trim();
+  const cleanSlug = String(slug || 'series').trim() || 'series';
+  if (!/^[A-Z0-9]{10,40}$/i.test(cleanId)) {
+    throw new Error('Invalid WeebCentral series ID');
+  }
+  if (!/^[a-zA-Z0-9._-]+$/.test(cleanSlug)) {
+    throw new Error('Invalid WeebCentral series slug');
+  }
+  const cacheKey = `wc|${cleanId}`;
+  const hit = altMangaCache.get(cacheKey);
+  if (!forceRefresh && hit && (Date.now() - hit.fetchedAt) < ALT_MANGA_TTL_MS) {
+    return hit;
+  }
+  const wcHeaders = { 'Referer': 'https://weebcentral.com/' };
+  const [seriesHtml, chaptersHtml] = await Promise.all([
+    fetchText(`https://weebcentral.com/series/${encodeURIComponent(cleanId)}/${encodeURIComponent(cleanSlug)}`, wcHeaders),
+    fetchText(`https://weebcentral.com/series/${encodeURIComponent(cleanId)}/full-chapter-list`, wcHeaders)
+  ]);
+  const meta = parseWeebCentralSeriesHtml(seriesHtml);
+  const built = parseWeebCentralChaptersHtml(chaptersHtml);
+  const genres = meta.genres || [];
+  const fullId = `${cleanId}/${cleanSlug}`;
+  const coverUrl = meta.coverUrl || `https://temp.compsci88.com/cover/normal/${cleanId}.webp`;
+  const payload = {
+    ok: true,
+    source: 'weebcentral',
+    fetchedAt: Date.now(),
+    manga: {
+      id: fullId,
+      seriesId: cleanId,
+      slug: cleanSlug,
+      source: 'weebcentral',
+      title: meta.title || cleanSlug.replace(/-/g, ' '),
+      author: meta.author || '',
+      description: meta.description || '',
+      genres,
+      tags: genres.map(g => ({ id: g, name: g, group: 'genre' })),
+      status: meta.status || '',
+      year: meta.year || null,
+      coverUrl,
+      coverLargeUrl: coverUrl
+    },
+    ...built
+  };
+  if (altMangaCache.size > 100) altMangaCache.delete(altMangaCache.keys().next().value);
+  altMangaCache.set(cacheKey, payload);
+  return payload;
+}
+
+async function loadDynastySeries(permalink, forceRefresh = false) {
+  const clean = String(permalink || '').trim();
+  if (!/^[a-zA-Z0-9._-]+$/.test(clean)) {
+    throw new Error('Invalid Dynasty Scans series permalink');
+  }
+  const cacheKey = `dyn|${clean}`;
+  const hit = altMangaCache.get(cacheKey);
+  if (!forceRefresh && hit && (Date.now() - hit.fetchedAt) < ALT_MANGA_TTL_MS) {
+    return hit;
+  }
+  const json = await fetchJson(`https://dynasty-scans.com/series/${encodeURIComponent(clean)}.json`, {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Referer': 'https://dynasty-scans.com/'
+  });
+  const parsed = parseDynastySeriesJson(json, clean);
+  if (!parsed) throw new Error('Dynasty Scans series not found');
+  const payload = {
+    ok: true,
+    source: 'dynasty',
+    fetchedAt: Date.now(),
+    ...parsed
+  };
+  if (altMangaCache.size > 100) altMangaCache.delete(altMangaCache.keys().next().value);
+  altMangaCache.set(cacheKey, payload);
+  return payload;
+}
+
+app.get('/api/weebcentral/tags', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+  res.json({
+    ok: true,
+    tags: WEEBCENTRAL_TAGS.map(name => ({ id: name, name, group: 'genre' }))
+  });
+});
+
+app.get('/api/weebcentral/list', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const rawTag = String(req.query.tag || '').trim();
+    const tagList = rawTag.split(',').map(s => s.trim()).filter(s => WEEBCENTRAL_TAGS.includes(s)).slice(0, 4);
+    const cacheKey = `wc|${tagList.join(',')}|${q.toLowerCase()}`;
+    const hit = altListCache.get(cacheKey);
+    if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
+      return res.json(hit);
+    }
+
+    const params = new URLSearchParams();
+    params.set('sort', 'Popularity');
+    params.set('order', 'Descending');
+    params.set('display_mode', 'Full Display');
+    params.set('limit', '18');
+    if (q) params.set('text', q);
+    for (const t of tagList) params.append('included_tag', t);
+
+    const html = await fetchText(`https://weebcentral.com/search/data?${params.toString()}`, {
+      'Referer': 'https://weebcentral.com/'
+    });
+    const parsed = parseWeebCentralSearchHtml(html).slice(0, 18);
+
+    // Enrich top 8 cards with synopsis & exact chapter counts without slowing down cold loads
+    await Promise.all(parsed.slice(0, 8).map(async item => {
+      try {
+        const detail = await loadWeebCentralSeries(item.seriesId, item.slug, false);
+        if (detail?.manga?.description) item.description = detail.manga.description;
+        if (detail?.totalChapters) item.hostedChapters = detail.totalChapters;
+        const lastVol = detail?.volumes?.[detail.volumes.length - 1];
+        const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
+        if (lastCh && lastCh.num !== undefined) item.latestChapter = String(lastCh.num);
+      } catch (_) {}
+    }));
+
+    const payload = { ok: true, source: 'weebcentral', q, tag: tagList.join(','), fetchedAt: Date.now(), mangas: parsed };
+    if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
+    altListCache.set(cacheKey, payload);
+    res.json(payload);
+  } catch (err) {
+    console.error('WeebCentral list error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not reach WeebCentral' });
+  }
+});
+
+app.get('/api/weebcentral/manga', async (req, res) => {
+  try {
+    const rawId = String(req.query.id || '').trim();
+    const parts = rawId.split('/');
+    const seriesId = parts[0] || '';
+    const slug = parts.slice(1).join('-') || String(req.query.slug || 'series').trim();
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const payload = await loadWeebCentralSeries(seriesId, slug, refresh);
+    res.json(payload);
+  } catch (err) {
+    console.error('WeebCentral manga error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not load WeebCentral series' });
+  }
+});
+
+app.get('/api/weebcentral/manga/:seriesId/:slug?', async (req, res) => {
+  try {
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const payload = await loadWeebCentralSeries(req.params.seriesId, req.params.slug || 'series', refresh);
+    res.json(payload);
+  } catch (err) {
+    console.error('WeebCentral manga error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not load WeebCentral series' });
+  }
+});
+
+app.get('/api/weebcentral/chapter/:chapterId', async (req, res) => {
+  try {
+    const chapterId = String(req.params.chapterId || '').trim();
+    if (!/^[A-Z0-9]{10,40}$/i.test(chapterId)) {
+      return res.status(400).json({ ok: false, error: 'Invalid WeebCentral chapter ID' });
+    }
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const cacheKey = `wc|${chapterId}`;
+    const hit = altChapterCache.get(cacheKey);
+    if (!refresh && hit && (Date.now() - hit.fetchedAt) < ALT_CHAPTER_TTL_MS) {
+      return res.json(hit);
+    }
+    const html = await fetchText(
+      `https://weebcentral.com/chapters/${encodeURIComponent(chapterId)}/images?is_prev=False&current_page=1&reading_style=long_strip`,
+      { 'Referer': `https://weebcentral.com/chapters/${encodeURIComponent(chapterId)}` }
+    );
+    const urls = parseWeebCentralPageUrls(html);
+    if (!urls.length) throw new Error('No page images returned by WeebCentral');
+    const payload = { ok: true, source: 'weebcentral', chapterId, fetchedAt: Date.now(), dataUrls: urls, dataSaverUrls: urls };
+    if (altChapterCache.size > 150) altChapterCache.delete(altChapterCache.keys().next().value);
+    altChapterCache.set(cacheKey, payload);
+    res.json(payload);
+  } catch (err) {
+    console.error('WeebCentral chapter error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not resolve WeebCentral chapter' });
+  }
+});
+
+app.get('/api/dynasty/tags', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+  res.json({
+    ok: true,
+    tags: DYNASTY_TAGS.map(name => ({ id: name.toLowerCase().replace(/\s+/g, '_'), name, group: 'genre' }))
+  });
+});
+
+app.get('/api/dynasty/list', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const rawTag = String(req.query.tag || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    const cacheKey = `dyn|${rawTag}|${q.toLowerCase()}`;
+    const hit = altListCache.get(cacheKey);
+    if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
+      return res.json(hit);
+    }
+
+    let seedItems = [];
+    if (!q && rawTag) {
+      const tagJson = await fetchJson(`https://dynasty-scans.com/tags/${encodeURIComponent(rawTag)}.json`, {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Referer': 'https://dynasty-scans.com/'
+      });
+      const seen = new Set();
+      for (const t of (tagJson.taggings || [])) {
+        const sTag = (t.tags || []).find(x => String(x.type || '').toLowerCase() === 'series');
+        if (!sTag || !sTag.permalink || seen.has(sTag.permalink)) continue;
+        seen.add(sTag.permalink);
+        seedItems.push({
+          id: sTag.permalink,
+          source: 'dynasty',
+          title: sTag.name || sTag.permalink,
+          author: '',
+          description: '',
+          genres: [],
+          tags: [],
+          status: '',
+          year: null,
+          coverUrl: null,
+          coverLargeUrl: null
+        });
+        if (seedItems.length >= 14) break;
+      }
+    } else {
+      const html = await fetchText(
+        `https://dynasty-scans.com/search?q=${encodeURIComponent(q)}&classes%5B%5D=Series&sort=chapters_count`,
+        { 'Referer': 'https://dynasty-scans.com/' }
+      );
+      seedItems = parseDynastySearchHtml(html);
+      if (rawTag) {
+        const normTag = rawTag.replace(/_/g, ' ');
+        seedItems = seedItems.filter(it => (it.genres || []).some(g => g.toLowerCase().replace(/\s+/g, ' ') === normTag));
+      }
+      seedItems = seedItems.slice(0, 14);
+    }
+
+    const enriched = await Promise.all(seedItems.map(async item => {
+      try {
+        const detail = await loadDynastySeries(item.id, false);
+        const m = detail.manga;
+        const lastVol = detail.volumes?.[detail.volumes.length - 1];
+        const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
+        return {
+          ...item,
+          title: m.title || item.title,
+          author: m.author || item.author,
+          description: m.description || '',
+          genres: m.genres?.length ? m.genres : item.genres,
+          tags: m.tags?.length ? m.tags : item.tags,
+          status: m.status || item.status,
+          coverUrl: m.coverUrl || item.coverUrl,
+          coverLargeUrl: m.coverLargeUrl || m.coverUrl || item.coverLargeUrl,
+          hostedChapters: detail.totalChapters || 0,
+          latestChapter: lastCh && lastCh.num !== undefined ? String(lastCh.num) : null
+        };
+      } catch (_) {
+        return item;
+      }
+    }));
+
+    const payload = { ok: true, source: 'dynasty', q, tag: rawTag, fetchedAt: Date.now(), mangas: enriched };
+    if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
+    altListCache.set(cacheKey, payload);
+    res.json(payload);
+  } catch (err) {
+    console.error('Dynasty Scans list error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not reach Dynasty Scans' });
+  }
+});
+
+app.get('/api/dynasty/manga/:permalink', async (req, res) => {
+  try {
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const payload = await loadDynastySeries(req.params.permalink, refresh);
+    res.json(payload);
+  } catch (err) {
+    console.error('Dynasty Scans manga error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not load Dynasty Scans series' });
+  }
+});
+
+app.get('/api/dynasty/chapter/:permalink', async (req, res) => {
+  try {
+    const permalink = String(req.params.permalink || '').trim();
+    if (!/^[a-zA-Z0-9._-]+$/.test(permalink)) {
+      return res.status(400).json({ ok: false, error: 'Invalid Dynasty Scans chapter ID' });
+    }
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const cacheKey = `dyn|${permalink}`;
+    const hit = altChapterCache.get(cacheKey);
+    if (!refresh && hit && (Date.now() - hit.fetchedAt) < ALT_CHAPTER_TTL_MS) {
+      return res.json(hit);
+    }
+    const json = await fetchJson(`https://dynasty-scans.com/chapters/${encodeURIComponent(permalink)}.json`, {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Referer': 'https://dynasty-scans.com/'
+    });
+    const urls = parseDynastyChapterPages(json);
+    if (!urls.length) throw new Error('No pages found for Dynasty Scans chapter');
+    const payload = { ok: true, source: 'dynasty', chapterId: permalink, fetchedAt: Date.now(), dataUrls: urls, dataSaverUrls: urls };
+    if (altChapterCache.size > 150) altChapterCache.delete(altChapterCache.keys().next().value);
+    altChapterCache.set(cacheKey, payload);
+    res.json(payload);
+  } catch (err) {
+    console.error('Dynasty Scans chapter error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not resolve Dynasty Scans chapter' });
+  }
+});
+
+app.get('/api/alt/page', async (req, res) => {
+  const source = String(req.query.source || '').trim().toLowerCase();
+  const target = String(req.query.url || '').trim();
+  if (!isAllowedAltImageUrl(target, source)) {
+    return res.status(400).json({ error: 'Invalid image URL or source' });
+  }
+  const referer = source === 'dynasty' ? 'https://dynasty-scans.com/' : 'https://weebcentral.com/';
+  try {
+    const upstream = await fetch(target, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Referer': referer
+      }
+    });
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({ error: `Upstream page returned ${upstream.status}` });
+    }
+    const ctype = upstream.headers.get('content-type') || 'image/jpeg';
+    const clen = upstream.headers.get('content-length');
+    res.setHeader('Content-Type', ctype.startsWith('image/') ? ctype : 'image/jpeg');
+    if (clen) res.setHeader('Content-Length', clen);
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    if (upstream.body && typeof Readable.fromWeb === 'function') {
+      const nodeStream = Readable.fromWeb(upstream.body);
+      nodeStream.on('error', () => {
+        if (!res.headersSent) res.status(502).end();
+        else res.end();
+      });
+      return nodeStream.pipe(res);
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    return res.send(buf);
+  } catch (err) {
+    console.error('Alt image proxy error:', err);
+    if (!res.headersSent) {
+      return res.status(502).json({ error: 'Could not stream image' });
+    }
+    return res.end();
+  }
+});
+
+
 app.get('/api/mangadex/chapter/:chapterId', async (req, res) => {
+
   try {
     const chapterId = String(req.params.chapterId || '').trim();
     if (!/^[0-9a-f-]{20,40}$/i.test(chapterId)) {
@@ -460,6 +902,7 @@ const STATIC_ASSETS = [
   ['/lib/analytics.js', path.join(__dirname, 'lib', 'analytics.js'), 'application/javascript; charset=utf-8'],
   ['/lib/driveParser.js', path.join(__dirname, 'lib', 'driveParser.js'), 'application/javascript; charset=utf-8'],
   ['/lib/mangadexParser.js', path.join(__dirname, 'lib', 'mangadexParser.js'), 'application/javascript; charset=utf-8'],
+  ['/lib/altSourcesParser.js', path.join(__dirname, 'lib', 'altSourcesParser.js'), 'application/javascript; charset=utf-8'],
   ['/lib/default-drive-catalog.json', path.join(__dirname, 'lib', 'default-drive-catalog.json'), 'application/json; charset=utf-8'],
   ['/sw.js', path.join(__dirname, 'sw.js'), 'application/javascript; charset=utf-8'],
   ['/manifest.webmanifest', path.join(__dirname, 'manifest.webmanifest'), 'application/manifest+json; charset=utf-8'],
