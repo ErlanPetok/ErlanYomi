@@ -359,7 +359,7 @@ test('altSourcesParser parses MangaKatana list, series chapters, and page arrays
   assert.equal(altSourcesParser.isAllowedAltImageUrl('https://evil.example.com/0.jpg', 'mangakatana'), false);
 });
 
-test('altSourcesParser parses LilyManga and MangaKakalot feeds and validates image hosts', () => {
+test('altSourcesParser parses LilyManga and Comix feeds and validates image hosts', () => {
   const lilyList = `
     <div class="page-item-detail manga">
       <div class="item-thumb"><a href="https://lilymanga.net/comic/i-favor-the-villainess/chapter-65/"><img src="https://lilymanga.net/wp-content/uploads/cov.jpg"><span class="quick-chapter-link">85 chapters</span></a></div>
@@ -384,31 +384,153 @@ test('altSourcesParser parses LilyManga and MangaKakalot feeds and validates ima
   ]);
   assert.equal(altSourcesParser.isAllowedAltImageUrl('https://glcomic.lilymanga.net/WP-manga/data/abc/001.webp', 'lilymanga'), true);
 
-  const kkList = `
-    <div class="story_item">
-      <a href="https://www.mangakakalot.gg/manga/i-favor-the-villainess"><img src="https://img-r2.2xstorage.com/thumb/vil.webp"></a>
-      <h3 class="story_name"><a href="https://www.mangakakalot.gg/manga/i-favor-the-villainess">I Favor The Villainess</a></h3>
-      <span>Author(s) : Inori</span>
-      <span>Chapter 65</span>
-    </div>
-  `;
-  const kkItems = altSourcesParser.parseMangaKakalotListHtml(kkList);
-  assert.equal(kkItems.length, 1);
-  assert.equal(kkItems[0].id, 'i-favor-the-villainess');
-  assert.equal(kkItems[0].latestChapter, '65');
+  const cmxList = altSourcesParser.parseComixListItems({
+    items: [{
+      hid: '2vzj2',
+      title: "I'm in Love with the Villainess",
+      synopsis: '**Claire** and Rei story.',
+      status: 'releasing',
+      year: 2020,
+      latestChapter: 66,
+      authors: [{ title: 'Inori' }],
+      artists: [{ title: 'Aonoshimo' }],
+      genres: [{ id: 13, title: 'Girls Love' }, { id: 23, title: 'Romance' }],
+      poster: { medium: '/images/covers/2vzj2-m.jpg', large: '/images/covers/2vzj2-l.jpg' }
+    }]
+  });
+  assert.equal(cmxList.length, 1);
+  assert.equal(cmxList[0].id, '2vzj2');
+  assert.equal(cmxList[0].author, 'Inori, Aonoshimo');
+  assert.equal(cmxList[0].latestChapter, '66');
+  assert.deepEqual(cmxList[0].genres, ['Girls Love', 'Romance']);
+  assert.equal(cmxList[0].coverUrl, 'https://comix.li/images/covers/2vzj2-m.jpg');
 
-  const kkSeries = altSourcesParser.parseMangaKakalotSeriesHtml(
-    `<ul class="manga-info-text"><li><h1>I Favor The Villainess</h1></li><li>Author(s) : Updating, Inori</li><li>Status : Ongoing</li><li>Genres : <a href="https://www.mangakakalot.gg/genre/yuri">Yuri</a></li></ul><div id="contentBox">I Favor The Villainess summary: Story!</div>`,
-    { data: { chapters: [{ chapter_name: 'Chapter 46', chapter_slug: 'chapter-46', chapter_num: 46 }, { chapter_name: 'Chapter 45', chapter_slug: 'chapter-45', chapter_num: 45 }] } },
-    'i-favor-the-villainess'
+  const cmxSeries = altSourcesParser.parseComixSeriesData(
+    {
+      hid: '2vzj2',
+      title: "I'm in Love with the Villainess",
+      synopsisHtml: '<p>Story text here.</p>',
+      status: 'releasing',
+      authors: [{ title: 'Inori' }],
+      genres: [{ id: 13, title: 'Girls Love' }],
+      poster: { medium: '/images/covers/2vzj2-m.jpg' }
+    },
+    [
+      { id: 1001, number: 45, volume: 9, name: '(1r0n)', language: 'en', isOfficial: true, votes: 20 },
+      { id: 1002, number: 45, volume: 9, name: 'Stalemate', language: 'en', isOfficial: false, votes: 5 },
+      { id: 1003, number: 45.1, volume: 9, name: '(1r0n)', language: 'en', isOfficial: true, votes: 1 },
+      { id: 1004, number: 46, volume: 0, name: 'Aftermath', language: 'en', isOfficial: true, votes: 15 },
+      { id: 1005, number: 46, volume: 10, name: 'JP Only', language: 'ja', isOfficial: false, votes: 0 }
+    ],
+    '2vzj2'
   );
-  assert.equal(kkSeries.totalChapters, 2);
-  assert.equal(kkSeries.manga.author, 'Inori');
-  assert.equal(kkSeries.manga.description, 'Story!');
-  assert.deepEqual(kkSeries.volumes[0].chapters.map(c => c.num), [45, 46]);
-  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://img-r1.2xstorage.com/i-favor-the-villainess/65/0.webp', 'mangakakalot'), true);
-  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://storage.waitst.com/zin/sakisome-complex/1/0.webp', 'mangakakalot'), true);
+  assert.equal(cmxSeries.totalChapters, 2);
+  assert.equal(cmxSeries.volumes.length, 1);
+  assert.equal(cmxSeries.volumes[0].num, 9);
+  assert.deepEqual(cmxSeries.volumes[0].chapters.map(c => [c.num, c.name, c.mdChapterId]), [
+    [45, 'Stalemate', '1001'],
+    [46, 'Aftermath', '1004']
+  ]);
+
+  const cmxPages = altSourcesParser.parseComixPageUrls({
+    pages: {
+      items: [
+        { width: 1000, height: 1400, url: 'https://pq4.lifebetweenlines.site/hi/abc/01.webp' },
+        { width: 1000, height: 1400, url: 'https://wyr.handmadewithlove.site/hi/abc/02.webp' }
+      ]
+    }
+  });
+  assert.deepEqual(cmxPages, [
+    'https://pq4.lifebetweenlines.site/hi/abc/01.webp',
+    'https://wyr.handmadewithlove.site/hi/abc/02.webp'
+  ]);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://pq4.lifebetweenlines.site/hi/abc/01.webp', 'comix'), true);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://comix.li/images/covers/2vzj2-m.jpg', 'comix'), true);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://127.0.0.1/hi/abc/01.webp', 'comix'), false);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://evil.example.com/malicious.png', 'comix'), false);
 });
+
+test('altSourcesParser detects cross-volume gaps, fills missing chapters, and ranks multi-source hits', () => {
+  assert.equal(
+    altSourcesParser.normalizeTitleForMatch("I'm in Love with the Villainess!"),
+    'im in love with the villainess'
+  );
+  assert.equal(
+    altSourcesParser.scoreTitleSimilarity('I Favor the Villainess', 'I Favor the Villainess'),
+    100
+  );
+  assert.ok(
+    altSourcesParser.scoreTitleSimilarity('I Favor the Villainess', 'I Favor the Villainess - She\'s so Cheeky') >= 50
+  );
+  assert.ok(
+    altSourcesParser.scoreTitleSimilarity('I Favor the Villainess', 'One Piece') < 30
+  );
+
+  // Simulate Dynasty Scans gap: Vol 9 ends at Ch 44, Vol 11 resumes at Ch 51
+  const gappedVols = [
+    {
+      num: 9,
+      chapters: [
+        { num: 43, name: 'Test 43', mdChapterId: 'dyn-43', pageCount: 10, keys: [] },
+        { num: 44, name: 'Test 44', mdChapterId: 'dyn-44', pageCount: 12, keys: [] }
+      ]
+    },
+    {
+      num: 11,
+      chapters: [
+        { num: 51, name: 'Test 51', mdChapterId: 'dyn-51', pageCount: 15, keys: [] }
+      ]
+    }
+  ];
+  const detected = altSourcesParser.detectChapterGaps(gappedVols);
+  assert.equal(detected.length, 1);
+  assert.equal(detected[0].fromCh, 44);
+  assert.equal(detected[0].toCh, 51);
+  assert.match(detected[0].label, /Vol 9 Ch 44 → Vol 11 Ch 51/);
+
+  const filled = altSourcesParser.fillMangaChapterGaps(gappedVols, [
+    {
+      source: 'mangakatana',
+      sourceLabel: 'MangaKatana',
+      volumes: [
+        {
+          num: 1,
+          chapters: [
+            { num: 44, name: 'Dup Existing', mdChapterId: 'mk-44' },
+            { num: 45, name: 'Missing 45', mdChapterId: 'mk-45' },
+            { num: 46, name: 'Missing 46', mdChapterId: 'mk-46' },
+            { num: 47, name: 'Missing 47', mdChapterId: 'mk-47' },
+            { num: 48, name: 'Missing 48', mdChapterId: 'mk-48' },
+            { num: 49, name: 'Missing 49', mdChapterId: 'mk-49' },
+            { num: 50, name: 'Missing 50', mdChapterId: 'mk-50' },
+            { num: 51, name: 'Dup Existing 51', mdChapterId: 'mk-51' },
+            { num: 52, name: 'Outside Gap', mdChapterId: 'mk-52' }
+          ]
+        }
+      ]
+    }
+  ]);
+
+  assert.equal(filled.addedCount, 6);
+  assert.equal(filled.gapsRemaining, 0);
+  assert.deepEqual(filled.filledFromSources, ['MangaKatana']);
+
+  const allInserted = filled.volumes.flatMap(v => v.chapters).filter(c => c.chSourceType === 'mangakatana');
+  assert.deepEqual(allInserted.map(c => c.num), [45, 46, 47, 48, 49, 50]);
+  // Ensure existing owned chapters were NOT overwritten
+  const ch44 = filled.volumes.flatMap(v => v.chapters).find(c => c.num === 44);
+  assert.equal(ch44.mdChapterId, 'dyn-44');
+
+  const ranked = altSourcesParser.rankMultiSourceResults([
+    { id: '1', source: 'mangadex', title: 'Villainess Anthology', hostedChapters: 5 },
+    { id: '2', source: 'mangakatana', title: 'I Favor the Villainess', hostedChapters: 66, coverUrl: 'https://x.com/a.jpg' },
+    { id: '3', source: 'dynasty', title: 'I Favor the Villainess', hostedChapters: 40 }
+  ], 'I Favor the Villainess');
+  assert.equal(ranked[0].id, '2');
+  assert.equal(ranked[1].id, '3');
+});
+
+
 
 
 

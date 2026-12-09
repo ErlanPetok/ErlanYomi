@@ -20,7 +20,7 @@ const {
   DYNASTY_TAGS,
   MANGAKATANA_TAGS,
   LILYMANGA_TAGS,
-  MANGAKAKALOT_TAGS,
+  COMIX_TAGS,
   parseWeebCentralSearchHtml,
   parseWeebCentralSeriesHtml,
   parseWeebCentralChaptersHtml,
@@ -34,11 +34,13 @@ const {
   parseLilyMangaListHtml,
   parseLilyMangaSeriesHtml,
   parseLilyMangaPageUrls,
-  parseMangaKakalotListHtml,
-  parseMangaKakalotSeriesHtml,
-  parseMangaKakalotPageUrls,
+  parseComixListItems,
+  parseComixSeriesData,
+  parseComixPageUrls,
+  rankMultiSourceResults,
   isAllowedAltImageUrl
 } = require('./lib/altSourcesParser');
+const { COMIX_ORIGINS, callComixApi } = require('./lib/comixClient');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -225,111 +227,117 @@ app.get('/api/mangadex/tags', async (req, res) => {
   }
 });
 
-app.get('/api/mangadex/list', async (req, res) => {
-  try {
-    const q = String(req.query.q || '').trim();
-    const rawLang = String(req.query.lang || 'en').trim();
-    const lang = /^[a-z]{2}(?:-[a-z]{2,4})?$/i.test(rawLang) ? rawLang.toLowerCase() : 'en';
-    const langFilters = expandMangaDexLangFilter(lang);
-    const rawTag = String(req.query.tag || '').trim();
-    const tagIds = rawTag
-      .split(',')
-      .map(s => s.trim())
-      .filter(s => /^[0-9a-f-]{20,40}$/i.test(s))
-      .slice(0, 5);
-    const limit = Math.min(24, Math.max(1, parseInt(req.query.limit, 10) || 18));
-    const cacheKey = `v3|${lang}|${limit}|${tagIds.join(',')}|${q.toLowerCase()}`;
-    const hit = mdListCache.get(cacheKey);
-    if (hit && (Date.now() - hit.fetchedAt) < MD_LIST_TTL_MS) {
-      return res.json(hit);
-    }
+async function fetchMangaDexList(query = {}) {
+  const q = String(query.q || '').trim();
+  const rawLang = String(query.lang || 'en').trim();
+  const lang = /^[a-z]{2}(?:-[a-z]{2,4})?$/i.test(rawLang) ? rawLang.toLowerCase() : 'en';
+  const langFilters = expandMangaDexLangFilter(lang);
+  const rawTag = String(query.tag || '').trim();
+  const tagIds = rawTag
+    .split(',')
+    .map(s => s.trim())
+    .filter(s => /^[0-9a-f-]{20,40}$/i.test(s))
+    .slice(0, 5);
+  const limit = Math.min(24, Math.max(1, parseInt(query.limit, 10) || 18));
+  const cacheKey = `v3|${lang}|${limit}|${tagIds.join(',')}|${q.toLowerCase()}`;
+  const hit = mdListCache.get(cacheKey);
+  if (hit && (Date.now() - hit.fetchedAt) < MD_LIST_TTL_MS) {
+    return hit;
+  }
 
-    const params = new URLSearchParams();
-    params.set('limit', q ? '12' : '24');
-    params.append('includes[]', 'cover_art');
-    params.append('includes[]', 'author');
-    if (!q) {
-      for (const l of langFilters) params.append('availableTranslatedLanguage[]', l);
-      params.set('hasAvailableChapters', 'true');
-    }
-    for (const tid of tagIds) params.append('includedTags[]', tid);
-    params.append('contentRating[]', 'safe');
-    params.append('contentRating[]', 'suggestive');
-    if (q) {
-      params.set('title', q);
-    }
-    params.set('order[followedCount]', 'desc');
+  const params = new URLSearchParams();
+  params.set('limit', q ? '12' : '24');
+  params.append('includes[]', 'cover_art');
+  params.append('includes[]', 'author');
+  if (!q) {
+    for (const l of langFilters) params.append('availableTranslatedLanguage[]', l);
+    params.set('hasAvailableChapters', 'true');
+  }
+  for (const tid of tagIds) params.append('includedTags[]', tid);
+  params.append('contentRating[]', 'safe');
+  params.append('contentRating[]', 'suggestive');
+  if (q) {
+    params.set('title', q);
+  }
+  params.set('order[followedCount]', 'desc');
 
-    const json = await fetchJson(`https://api.mangadex.org/manga?${params.toString()}`);
-    const rawItems = json.data || [];
+  const json = await fetchJson(`https://api.mangadex.org/manga?${params.toString()}`);
+  const rawItems = json.data || [];
 
-    const checked = await Promise.all(rawItems.map(async item => {
-      let summary = { hostedChapters: 0, latestChapter: null };
-      try {
-        summary = await getHostedSummaryForLangs(item.id, langFilters);
-      } catch (_) {}
+  const checked = await Promise.all(rawItems.map(async item => {
+    let summary = { hostedChapters: 0, latestChapter: null };
+    try {
+      summary = await getHostedSummaryForLangs(item.id, langFilters);
+    } catch (_) {}
+    return {
+      item,
+      hostedChapters: summary.hostedChapters,
+      latestChapter: summary.latestChapter
+    };
+  }));
+
+  const mangas = checked
+    .filter(x => x.hostedChapters > 0)
+    .slice(0, limit)
+    .map(({ item, hostedChapters, latestChapter }) => {
+      const tags = extractTags(item);
       return {
-        item,
-        hostedChapters: summary.hostedChapters,
-        latestChapter: summary.latestChapter
+        id: item.id,
+        source: 'mangadex',
+        title: pickBestTitle(item.attributes?.title, item.attributes?.altTitles),
+        author: extractAuthorName(item),
+        description: pickDescription(item.attributes?.description),
+        genres: tags.map(t => t.name),
+        tags,
+        status: item.attributes?.status || '',
+        year: item.attributes?.year || null,
+        originalLanguage: item.attributes?.originalLanguage || null,
+        lastChapter: item.attributes?.lastChapter || null,
+        hostedChapters,
+        latestChapter,
+        coverUrl: pickCoverUrl(item, '256'),
+        coverLargeUrl: pickCoverUrl(item, '512')
+      };
+    });
+
+  let unavailableMatches = [];
+  if (q || tagIds.length) {
+    const noHosted = checked.filter(x => x.hostedChapters === 0).slice(0, 5);
+    unavailableMatches = await Promise.all(noHosted.map(async ({ item }) => {
+      let breakdown = { originalLanguage: item.attributes?.originalLanguage || null, latestOverall: item.attributes?.lastChapter || null, langStats: [] };
+      try {
+        breakdown = await getAllLangBreakdown(item.id, item.attributes);
+      } catch (_) {}
+      const tags = extractTags(item);
+      return {
+        id: item.id,
+        source: 'mangadex',
+        title: pickBestTitle(item.attributes?.title, item.attributes?.altTitles),
+        author: extractAuthorName(item),
+        description: pickDescription(item.attributes?.description),
+        genres: tags.map(t => t.name),
+        tags,
+        status: item.attributes?.status || '',
+        year: item.attributes?.year || null,
+        coverUrl: pickCoverUrl(item, '256'),
+        coverLargeUrl: pickCoverUrl(item, '512'),
+        originalLanguage: breakdown.originalLanguage,
+        latestOverall: breakdown.latestOverall,
+        langStats: breakdown.langStats
       };
     }));
+    unavailableMatches = unavailableMatches.filter(x => x.langStats.length > 0 || x.latestOverall);
+  }
 
-    const mangas = checked
-      .filter(x => x.hostedChapters > 0)
-      .slice(0, limit)
-      .map(({ item, hostedChapters, latestChapter }) => {
-        const tags = extractTags(item);
-        return {
-          id: item.id,
-          title: pickBestTitle(item.attributes?.title, item.attributes?.altTitles),
-          author: extractAuthorName(item),
-          description: pickDescription(item.attributes?.description),
-          genres: tags.map(t => t.name),
-          tags,
-          status: item.attributes?.status || '',
-          year: item.attributes?.year || null,
-          originalLanguage: item.attributes?.originalLanguage || null,
-          lastChapter: item.attributes?.lastChapter || null,
-          hostedChapters,
-          latestChapter,
-          coverUrl: pickCoverUrl(item, '256'),
-          coverLargeUrl: pickCoverUrl(item, '512')
-        };
-      });
+  const payload = { ok: true, source: 'mangadex', lang, q, tag: tagIds.join(','), fetchedAt: Date.now(), mangas, unavailableMatches };
+  if (mdListCache.size > 60) mdListCache.delete(mdListCache.keys().next().value);
+  mdListCache.set(cacheKey, payload);
+  return payload;
+}
 
-    let unavailableMatches = [];
-    if (q || tagIds.length) {
-      const noHosted = checked.filter(x => x.hostedChapters === 0).slice(0, 5);
-      unavailableMatches = await Promise.all(noHosted.map(async ({ item }) => {
-        let breakdown = { originalLanguage: item.attributes?.originalLanguage || null, latestOverall: item.attributes?.lastChapter || null, langStats: [] };
-        try {
-          breakdown = await getAllLangBreakdown(item.id, item.attributes);
-        } catch (_) {}
-        const tags = extractTags(item);
-        return {
-          id: item.id,
-          title: pickBestTitle(item.attributes?.title, item.attributes?.altTitles),
-          author: extractAuthorName(item),
-          description: pickDescription(item.attributes?.description),
-          genres: tags.map(t => t.name),
-          tags,
-          status: item.attributes?.status || '',
-          year: item.attributes?.year || null,
-          coverUrl: pickCoverUrl(item, '256'),
-          coverLargeUrl: pickCoverUrl(item, '512'),
-          originalLanguage: breakdown.originalLanguage,
-          latestOverall: breakdown.latestOverall,
-          langStats: breakdown.langStats
-        };
-      }));
-      unavailableMatches = unavailableMatches.filter(x => x.langStats.length > 0 || x.latestOverall);
-    }
-
-    const payload = { ok: true, lang, q, tag: tagIds.join(','), fetchedAt: Date.now(), mangas, unavailableMatches };
-    if (mdListCache.size > 60) mdListCache.delete(mdListCache.keys().next().value);
-    mdListCache.set(cacheKey, payload);
-    res.json(payload);
+app.get('/api/mangadex/list', async (req, res) => {
+  try {
+    res.json(await fetchMangaDexList(req.query));
   } catch (err) {
     console.error('MangaDex list error:', err);
     res.status(502).json({ ok: false, error: err.message || 'Could not reach MangaDex' });
@@ -550,46 +558,49 @@ app.get('/api/weebcentral/tags', (req, res) => {
   });
 });
 
+async function fetchWeebCentralList(query = {}) {
+  const q = String(query.q || '').trim();
+  const rawTag = String(query.tag || '').trim();
+  const tagList = rawTag.split(',').map(s => s.trim()).filter(s => WEEBCENTRAL_TAGS.includes(s)).slice(0, 4);
+  const cacheKey = `wc|${tagList.join(',')}|${q.toLowerCase()}`;
+  const hit = altListCache.get(cacheKey);
+  if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
+    return hit;
+  }
+
+  const params = new URLSearchParams();
+  params.set('sort', 'Popularity');
+  params.set('order', 'Descending');
+  params.set('display_mode', 'Full Display');
+  params.set('limit', '18');
+  if (q) params.set('text', q);
+  for (const t of tagList) params.append('included_tag', t);
+
+  const html = await fetchText(`https://weebcentral.com/search/data?${params.toString()}`, {
+    'Referer': 'https://weebcentral.com/'
+  });
+  const parsed = parseWeebCentralSearchHtml(html).slice(0, 18);
+
+  await Promise.all(parsed.slice(0, 8).map(async item => {
+    try {
+      const detail = await loadWeebCentralSeries(item.seriesId, item.slug, false);
+      if (detail?.manga?.description) item.description = detail.manga.description;
+      if (detail?.totalChapters) item.hostedChapters = detail.totalChapters;
+      const lastVol = detail?.volumes?.[detail.volumes.length - 1];
+      const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
+      if (lastCh && lastCh.num !== undefined) item.latestChapter = String(lastCh.num);
+    } catch (_) {}
+  }));
+
+  const payload = { ok: true, source: 'weebcentral', q, tag: tagList.join(','), fetchedAt: Date.now(), mangas: parsed };
+  if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
+  altListCache.set(cacheKey, payload);
+  return payload;
+}
+
 app.get('/api/weebcentral/list', async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim();
-    const rawTag = String(req.query.tag || '').trim();
-    const tagList = rawTag.split(',').map(s => s.trim()).filter(s => WEEBCENTRAL_TAGS.includes(s)).slice(0, 4);
-    const cacheKey = `wc|${tagList.join(',')}|${q.toLowerCase()}`;
-    const hit = altListCache.get(cacheKey);
-    if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
-      return res.json(hit);
-    }
-
-    const params = new URLSearchParams();
-    params.set('sort', 'Popularity');
-    params.set('order', 'Descending');
-    params.set('display_mode', 'Full Display');
-    params.set('limit', '18');
-    if (q) params.set('text', q);
-    for (const t of tagList) params.append('included_tag', t);
-
-    const html = await fetchText(`https://weebcentral.com/search/data?${params.toString()}`, {
-      'Referer': 'https://weebcentral.com/'
-    });
-    const parsed = parseWeebCentralSearchHtml(html).slice(0, 18);
-
-    // Enrich top 8 cards with synopsis & exact chapter counts without slowing down cold loads
-    await Promise.all(parsed.slice(0, 8).map(async item => {
-      try {
-        const detail = await loadWeebCentralSeries(item.seriesId, item.slug, false);
-        if (detail?.manga?.description) item.description = detail.manga.description;
-        if (detail?.totalChapters) item.hostedChapters = detail.totalChapters;
-        const lastVol = detail?.volumes?.[detail.volumes.length - 1];
-        const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
-        if (lastCh && lastCh.num !== undefined) item.latestChapter = String(lastCh.num);
-      } catch (_) {}
-    }));
-
-    const payload = { ok: true, source: 'weebcentral', q, tag: tagList.join(','), fetchedAt: Date.now(), mangas: parsed };
-    if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
-    altListCache.set(cacheKey, payload);
-    res.json(payload);
+    res.json(await fetchWeebCentralList(req.query));
   } catch (err) {
     console.error('WeebCentral list error:', err);
     res.status(502).json({ ok: false, error: err.message || 'Could not reach WeebCentral' });
@@ -658,83 +669,87 @@ app.get('/api/dynasty/tags', (req, res) => {
   });
 });
 
+async function fetchDynastyList(query = {}) {
+  const q = String(query.q || '').trim();
+  const rawTag = String(query.tag || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const cacheKey = `dyn|${rawTag}|${q.toLowerCase()}`;
+  const hit = altListCache.get(cacheKey);
+  if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
+    return hit;
+  }
+
+  let seedItems = [];
+  if (!q && rawTag) {
+    const tagJson = await fetchJson(`https://dynasty-scans.com/tags/${encodeURIComponent(rawTag)}.json`, {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Referer': 'https://dynasty-scans.com/'
+    });
+    const seen = new Set();
+    for (const t of (tagJson.taggings || [])) {
+      const sTag = (t.tags || []).find(x => String(x.type || '').toLowerCase() === 'series');
+      if (!sTag || !sTag.permalink || seen.has(sTag.permalink)) continue;
+      seen.add(sTag.permalink);
+      seedItems.push({
+        id: sTag.permalink,
+        source: 'dynasty',
+        title: sTag.name || sTag.permalink,
+        author: '',
+        description: '',
+        genres: [],
+        tags: [],
+        status: '',
+        year: null,
+        coverUrl: null,
+        coverLargeUrl: null
+      });
+      if (seedItems.length >= 14) break;
+    }
+  } else {
+    const html = await fetchText(
+      `https://dynasty-scans.com/search?q=${encodeURIComponent(q)}&classes%5B%5D=Series&sort=chapters_count`,
+      { 'Referer': 'https://dynasty-scans.com/' }
+    );
+    seedItems = parseDynastySearchHtml(html);
+    if (rawTag) {
+      const normTag = rawTag.replace(/_/g, ' ');
+      seedItems = seedItems.filter(it => (it.genres || []).some(g => g.toLowerCase().replace(/\s+/g, ' ') === normTag));
+    }
+    seedItems = seedItems.slice(0, 14);
+  }
+
+  const enriched = await Promise.all(seedItems.map(async item => {
+    try {
+      const detail = await loadDynastySeries(item.id, false);
+      const m = detail.manga;
+      const lastVol = detail.volumes?.[detail.volumes.length - 1];
+      const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
+      return {
+        ...item,
+        title: m.title || item.title,
+        author: m.author || item.author,
+        description: m.description || '',
+        genres: m.genres?.length ? m.genres : item.genres,
+        tags: m.tags?.length ? m.tags : item.tags,
+        status: m.status || item.status,
+        coverUrl: m.coverUrl || item.coverUrl,
+        coverLargeUrl: m.coverLargeUrl || m.coverUrl || item.coverLargeUrl,
+        hostedChapters: detail.totalChapters || 0,
+        latestChapter: lastCh && lastCh.num !== undefined ? String(lastCh.num) : null
+      };
+    } catch (_) {
+      return item;
+    }
+  }));
+
+  const payload = { ok: true, source: 'dynasty', q, tag: rawTag, fetchedAt: Date.now(), mangas: enriched };
+  if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
+  altListCache.set(cacheKey, payload);
+  return payload;
+}
+
 app.get('/api/dynasty/list', async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim();
-    const rawTag = String(req.query.tag || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    const cacheKey = `dyn|${rawTag}|${q.toLowerCase()}`;
-    const hit = altListCache.get(cacheKey);
-    if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
-      return res.json(hit);
-    }
-
-    let seedItems = [];
-    if (!q && rawTag) {
-      const tagJson = await fetchJson(`https://dynasty-scans.com/tags/${encodeURIComponent(rawTag)}.json`, {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        'Referer': 'https://dynasty-scans.com/'
-      });
-      const seen = new Set();
-      for (const t of (tagJson.taggings || [])) {
-        const sTag = (t.tags || []).find(x => String(x.type || '').toLowerCase() === 'series');
-        if (!sTag || !sTag.permalink || seen.has(sTag.permalink)) continue;
-        seen.add(sTag.permalink);
-        seedItems.push({
-          id: sTag.permalink,
-          source: 'dynasty',
-          title: sTag.name || sTag.permalink,
-          author: '',
-          description: '',
-          genres: [],
-          tags: [],
-          status: '',
-          year: null,
-          coverUrl: null,
-          coverLargeUrl: null
-        });
-        if (seedItems.length >= 14) break;
-      }
-    } else {
-      const html = await fetchText(
-        `https://dynasty-scans.com/search?q=${encodeURIComponent(q)}&classes%5B%5D=Series&sort=chapters_count`,
-        { 'Referer': 'https://dynasty-scans.com/' }
-      );
-      seedItems = parseDynastySearchHtml(html);
-      if (rawTag) {
-        const normTag = rawTag.replace(/_/g, ' ');
-        seedItems = seedItems.filter(it => (it.genres || []).some(g => g.toLowerCase().replace(/\s+/g, ' ') === normTag));
-      }
-      seedItems = seedItems.slice(0, 14);
-    }
-
-    const enriched = await Promise.all(seedItems.map(async item => {
-      try {
-        const detail = await loadDynastySeries(item.id, false);
-        const m = detail.manga;
-        const lastVol = detail.volumes?.[detail.volumes.length - 1];
-        const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
-        return {
-          ...item,
-          title: m.title || item.title,
-          author: m.author || item.author,
-          description: m.description || '',
-          genres: m.genres?.length ? m.genres : item.genres,
-          tags: m.tags?.length ? m.tags : item.tags,
-          status: m.status || item.status,
-          coverUrl: m.coverUrl || item.coverUrl,
-          coverLargeUrl: m.coverLargeUrl || m.coverUrl || item.coverLargeUrl,
-          hostedChapters: detail.totalChapters || 0,
-          latestChapter: lastCh && lastCh.num !== undefined ? String(lastCh.num) : null
-        };
-      } catch (_) {
-        return item;
-      }
-    }));
-
-    const payload = { ok: true, source: 'dynasty', q, tag: rawTag, fetchedAt: Date.now(), mangas: enriched };
-    if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
-    altListCache.set(cacheKey, payload);
-    res.json(payload);
+    res.json(await fetchDynastyList(req.query));
   } catch (err) {
     console.error('Dynasty Scans list error:', err);
     res.status(502).json({ ok: false, error: err.message || 'Could not reach Dynasty Scans' });
@@ -809,60 +824,64 @@ app.get('/api/mangakatana/tags', (req, res) => {
   });
 });
 
+async function fetchMangaKatanaList(query = {}) {
+  const q = String(query.q || '').trim();
+  const rawTag = String(query.tag || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const cacheKey = `mk|${rawTag}|${q.toLowerCase()}`;
+  const hit = altListCache.get(cacheKey);
+  if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
+    return hit;
+  }
+
+  let items = [];
+  if (q) {
+    const { url: finalUrl, html } = await fetchTextWithMeta(
+      `https://mangakatana.com/?search=${encodeURIComponent(q)}&search_by=book_name`,
+      { 'Referer': 'https://mangakatana.com/' }
+    );
+    const directMatch = finalUrl.match(/\/manga\/([a-z0-9._-]+)\/?$/i);
+    if (directMatch) {
+      const seriesId = directMatch[1];
+      const detail = parseMangaKatanaSeriesHtml(html, seriesId);
+      if (detail) {
+        const detailPayload = { ok: true, source: 'mangakatana', fetchedAt: Date.now(), ...detail };
+        altMangaCache.set(`mk|${seriesId}`, detailPayload);
+        const lastVol = detail.volumes?.[detail.volumes.length - 1];
+        const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
+        items = [{
+          ...detail.manga,
+          hostedChapters: detail.totalChapters || 0,
+          latestChapter: lastCh && lastCh.num !== undefined ? String(lastCh.num) : null
+        }];
+      }
+    } else {
+      items = parseMangaKatanaListHtml(html);
+    }
+    if (rawTag) {
+      items = items.filter(it => (it.tags || []).some(t => t.id === rawTag));
+    }
+  } else if (rawTag) {
+    const html = await fetchText(`https://mangakatana.com/genre/${encodeURIComponent(rawTag)}`, {
+      'Referer': 'https://mangakatana.com/'
+    });
+    items = parseMangaKatanaListHtml(html);
+  } else {
+    const html = await fetchText('https://mangakatana.com/manga', {
+      'Referer': 'https://mangakatana.com/'
+    });
+    items = parseMangaKatanaListHtml(html);
+  }
+
+  items = items.slice(0, 18);
+  const payload = { ok: true, source: 'mangakatana', q, tag: rawTag, fetchedAt: Date.now(), mangas: items };
+  if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
+  altListCache.set(cacheKey, payload);
+  return payload;
+}
+
 app.get('/api/mangakatana/list', async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim();
-    const rawTag = String(req.query.tag || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    const cacheKey = `mk|${rawTag}|${q.toLowerCase()}`;
-    const hit = altListCache.get(cacheKey);
-    if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
-      return res.json(hit);
-    }
-
-    let items = [];
-    if (q) {
-      const { url: finalUrl, html } = await fetchTextWithMeta(
-        `https://mangakatana.com/?search=${encodeURIComponent(q)}&search_by=book_name`,
-        { 'Referer': 'https://mangakatana.com/' }
-      );
-      const directMatch = finalUrl.match(/\/manga\/([a-z0-9._-]+)\/?$/i);
-      if (directMatch) {
-        const seriesId = directMatch[1];
-        const detail = parseMangaKatanaSeriesHtml(html, seriesId);
-        if (detail) {
-          const detailPayload = { ok: true, source: 'mangakatana', fetchedAt: Date.now(), ...detail };
-          altMangaCache.set(`mk|${seriesId}`, detailPayload);
-          const lastVol = detail.volumes?.[detail.volumes.length - 1];
-          const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
-          items = [{
-            ...detail.manga,
-            hostedChapters: detail.totalChapters || 0,
-            latestChapter: lastCh && lastCh.num !== undefined ? String(lastCh.num) : null
-          }];
-        }
-      } else {
-        items = parseMangaKatanaListHtml(html);
-      }
-      if (rawTag) {
-        items = items.filter(it => (it.tags || []).some(t => t.id === rawTag));
-      }
-    } else if (rawTag) {
-      const html = await fetchText(`https://mangakatana.com/genre/${encodeURIComponent(rawTag)}`, {
-        'Referer': 'https://mangakatana.com/'
-      });
-      items = parseMangaKatanaListHtml(html);
-    } else {
-      const html = await fetchText('https://mangakatana.com/manga', {
-        'Referer': 'https://mangakatana.com/'
-      });
-      items = parseMangaKatanaListHtml(html);
-    }
-
-    items = items.slice(0, 18);
-    const payload = { ok: true, source: 'mangakatana', q, tag: rawTag, fetchedAt: Date.now(), mangas: items };
-    if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
-    altListCache.set(cacheKey, payload);
-    res.json(payload);
+    res.json(await fetchMangaKatanaList(req.query));
   } catch (err) {
     console.error('MangaKatana list error:', err);
     res.status(502).json({ ok: false, error: err.message || 'Could not reach MangaKatana' });
@@ -955,51 +974,54 @@ app.get('/api/lilymanga/tags', (req, res) => {
   });
 });
 
+async function fetchLilyMangaList(query = {}) {
+  const q = String(query.q || '').trim();
+  const rawTag = String(query.tag || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const cacheKey = `lily|${rawTag}|${q.toLowerCase()}`;
+  const hit = altListCache.get(cacheKey);
+  if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
+    return hit;
+  }
+
+  let url = 'https://lilymanga.net/ys/';
+  if (q) {
+    url = `https://lilymanga.net/?s=${encodeURIComponent(q)}&post_type=wp-manga`;
+  } else if (rawTag) {
+    url = `https://lilymanga.net/comic-genre/${encodeURIComponent(rawTag)}/`;
+  }
+  const html = await fetchText(url, { 'Referer': 'https://lilymanga.net/' });
+  let items = parseLilyMangaListHtml(html);
+  if (q && rawTag) {
+    items = items.filter(it => !it.tags?.length || it.tags.some(t => t.id === rawTag));
+  }
+  items = items.slice(0, 14);
+
+  await Promise.all(items.slice(0, 6).map(async item => {
+    try {
+      const detail = await loadLilyMangaSeries(item.id, false);
+      const m = detail.manga;
+      if (m?.description) item.description = m.description;
+      if (m?.author && !item.author) item.author = m.author;
+      if (m?.tags?.length && !item.tags?.length) {
+        item.tags = m.tags;
+        item.genres = m.genres;
+      }
+      if (detail.totalChapters) item.hostedChapters = detail.totalChapters;
+      const lastVol = detail.volumes?.[detail.volumes.length - 1];
+      const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
+      if (lastCh && lastCh.num !== undefined) item.latestChapter = String(lastCh.num);
+    } catch (_) {}
+  }));
+
+  const payload = { ok: true, source: 'lilymanga', q, tag: rawTag, fetchedAt: Date.now(), mangas: items };
+  if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
+  altListCache.set(cacheKey, payload);
+  return payload;
+}
+
 app.get('/api/lilymanga/list', async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim();
-    const rawTag = String(req.query.tag || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    const cacheKey = `lily|${rawTag}|${q.toLowerCase()}`;
-    const hit = altListCache.get(cacheKey);
-    if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
-      return res.json(hit);
-    }
-
-    let url = 'https://lilymanga.net/ys/';
-    if (q) {
-      url = `https://lilymanga.net/?s=${encodeURIComponent(q)}&post_type=wp-manga`;
-    } else if (rawTag) {
-      url = `https://lilymanga.net/comic-genre/${encodeURIComponent(rawTag)}/`;
-    }
-    const html = await fetchText(url, { 'Referer': 'https://lilymanga.net/' });
-    let items = parseLilyMangaListHtml(html);
-    if (q && rawTag) {
-      items = items.filter(it => !it.tags?.length || it.tags.some(t => t.id === rawTag));
-    }
-    items = items.slice(0, 14);
-
-    // Enrich top 6 cards with synopsis & chapter counts
-    await Promise.all(items.slice(0, 6).map(async item => {
-      try {
-        const detail = await loadLilyMangaSeries(item.id, false);
-        const m = detail.manga;
-        if (m?.description) item.description = m.description;
-        if (m?.author && !item.author) item.author = m.author;
-        if (m?.tags?.length && !item.tags?.length) {
-          item.tags = m.tags;
-          item.genres = m.genres;
-        }
-        if (detail.totalChapters) item.hostedChapters = detail.totalChapters;
-        const lastVol = detail.volumes?.[detail.volumes.length - 1];
-        const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
-        if (lastCh && lastCh.num !== undefined) item.latestChapter = String(lastCh.num);
-      } catch (_) {}
-    }));
-
-    const payload = { ok: true, source: 'lilymanga', q, tag: rawTag, fetchedAt: Date.now(), mangas: items };
-    if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
-    altListCache.set(cacheKey, payload);
-    res.json(payload);
+    res.json(await fetchLilyMangaList(req.query));
   } catch (err) {
     console.error('LilyManga list error:', err);
     res.status(502).json({ ok: false, error: err.message || 'Could not reach LilyManga' });
@@ -1044,124 +1066,259 @@ app.get('/api/lilymanga/chapter', async (req, res) => {
   }
 });
 
-async function loadMangaKakalotSeries(slug, forceRefresh = false) {
-  const clean = String(slug || '').trim().replace(/^\/+|\/+$/g, '');
-  if (!/^[a-z0-9._-]+$/i.test(clean)) {
-    throw new Error('Invalid MangaKakalot series slug');
+async function loadComixSeries(hid, forceRefresh = false) {
+  const clean = String(hid || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!/^[a-z0-9_-]{2,24}$/i.test(clean)) {
+    throw new Error('Invalid Comix series ID');
   }
-  const cacheKey = `kk|${clean}`;
+  const cacheKey = `cmx|${clean}`;
   const hit = altMangaCache.get(cacheKey);
   if (!forceRefresh && hit && (Date.now() - hit.fetchedAt) < ALT_MANGA_TTL_MS) {
     return hit;
   }
-  const seriesUrl = `https://www.mangakakalot.gg/manga/${encodeURIComponent(clean)}`;
-  const [seriesHtml, chaptersJson] = await Promise.all([
-    fetchText(seriesUrl, { 'Referer': 'https://www.mangakakalot.gg/' }),
-    fetchJson(`https://www.mangakakalot.gg/api/manga/${encodeURIComponent(clean)}/chapters`, {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      'Referer': seriesUrl
+
+  const [detail, page1] = await Promise.all([
+    callComixApi(`/manga/${encodeURIComponent(clean)}`),
+    callComixApi(`/manga/${encodeURIComponent(clean)}/chapters`, {
+      page: 1,
+      limit: 100,
+      'order[number]': 'asc'
     })
   ]);
-  const parsed = parseMangaKakalotSeriesHtml(seriesHtml, chaptersJson, clean);
-  if (!parsed || !parsed.totalChapters) throw new Error('No chapters found on MangaKakalot');
-  const payload = { ok: true, source: 'mangakakalot', fetchedAt: Date.now(), ...parsed };
+
+  const allChapters = [...(page1?.items || [])];
+  const lastPage = Math.min(Number(page1?.meta?.lastPage || 1), 8);
+  for (let p = 2; p <= lastPage; p++) {
+    try {
+      await new Promise(r => setTimeout(r, 120));
+      const r = await callComixApi(`/manga/${encodeURIComponent(clean)}/chapters`, {
+        page: p,
+        limit: 100,
+        'order[number]': 'asc'
+      });
+      if (r?.items?.length) allChapters.push(...r.items);
+    } catch (_) {
+      break;
+    }
+  }
+
+  const parsed = parseComixSeriesData(detail, allChapters, clean, COMIX_ORIGINS[0]);
+  if (!parsed || !parsed.totalChapters) throw new Error('No chapters found on Comix');
+  const payload = { ok: true, source: 'comix', fetchedAt: Date.now(), ...parsed };
   if (altMangaCache.size > 100) altMangaCache.delete(altMangaCache.keys().next().value);
   altMangaCache.set(cacheKey, payload);
   return payload;
 }
 
-app.get('/api/mangakakalot/tags', (req, res) => {
+app.get('/api/comix/tags', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
   res.json({
     ok: true,
-    tags: MANGAKAKALOT_TAGS.map(t => ({ id: t.id, name: t.name, group: 'genre' }))
+    tags: COMIX_TAGS.map(t => ({ id: t.id, name: t.name, group: 'genre' }))
   });
 });
 
-app.get('/api/mangakakalot/list', async (req, res) => {
+async function fetchComixList(query = {}) {
+  const q = String(query.q || '').trim();
+  const rawTag = String(query.tag || '').trim().replace(/[^0-9]/g, '');
+  const cacheKey = `cmx|${rawTag}|${q.toLowerCase()}`;
+  const hit = altListCache.get(cacheKey);
+  if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
+    return hit;
+  }
+
+  const params = {
+    limit: 18,
+    content_rating: ['safe', 'suggestive']
+  };
+  if (q) {
+    params.keyword = q;
+  } else {
+    params['order[follows_total]'] = 'desc';
+  }
+  if (rawTag) {
+    params.genres_in = [rawTag];
+    params.genres_mode = 'and';
+  }
+
+  const data = await callComixApi('/manga', params);
+  const items = parseComixListItems(data, COMIX_ORIGINS[0]).slice(0, 18);
+
+  // Enrich top 6 cards lightly using /manga/:hid only (never hitting /chapters during browse)
+  await Promise.all(items.slice(0, 6).map(async item => {
+    if (item.author && item.genres?.length && item.description) return;
+    try {
+      const cached = altMangaCache.get(`cmx|${item.id}`);
+      const raw = cached?.manga
+        ? null
+        : await callComixApi(`/manga/${encodeURIComponent(item.id)}`);
+      const parsed = cached || (raw ? parseComixSeriesData(raw, [], item.id, COMIX_ORIGINS[0]) : null);
+      const m = parsed?.manga;
+      if (m?.description && !item.description) item.description = m.description;
+      if (m?.author && !item.author) item.author = m.author;
+      if (m?.status && !item.status) item.status = m.status;
+      if (m?.tags?.length && !item.tags?.length) {
+        item.tags = m.tags;
+        item.genres = m.genres;
+      }
+    } catch (_) {}
+  }));
+
+  const payload = { ok: true, source: 'comix', q, tag: rawTag, fetchedAt: Date.now(), mangas: items };
+  if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
+  altListCache.set(cacheKey, payload);
+  return payload;
+}
+
+app.get('/api/comix/list', async (req, res) => {
+  try {
+    res.json(await fetchComixList(req.query));
+  } catch (err) {
+    console.error('Comix list error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not reach Comix' });
+  }
+});
+
+app.get('/api/comix/manga', async (req, res) => {
+  try {
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const payload = await loadComixSeries(req.query.id || '', refresh);
+    res.json(payload);
+  } catch (err) {
+    console.error('Comix manga error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not load Comix series' });
+  }
+});
+
+app.get('/api/comix/manga/:hid', async (req, res) => {
+  try {
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const payload = await loadComixSeries(req.params.hid || '', refresh);
+    res.json(payload);
+  } catch (err) {
+    console.error('Comix manga error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not load Comix series' });
+  }
+});
+
+app.get('/api/comix/chapter', async (req, res) => {
+  try {
+    const chId = String(req.query.id || '').trim();
+    if (!/^\d{1,15}$/.test(chId)) {
+      return res.status(400).json({ ok: false, error: 'Invalid Comix chapter ID' });
+    }
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const cacheKey = `cmx|${chId}`;
+    const hit = altChapterCache.get(cacheKey);
+    if (!refresh && hit && (Date.now() - hit.fetchedAt) < ALT_CHAPTER_TTL_MS) {
+      return res.json(hit);
+    }
+    const chData = await callComixApi(`/chapters/${chId}`);
+    const urls = parseComixPageUrls(chData);
+    if (!urls.length) throw new Error('No pages found for Comix chapter');
+    const payload = { ok: true, source: 'comix', chapterId: chId, fetchedAt: Date.now(), dataUrls: urls, dataSaverUrls: urls };
+    if (altChapterCache.size > 150) altChapterCache.delete(altChapterCache.keys().next().value);
+    altChapterCache.set(cacheKey, payload);
+    res.json(payload);
+  } catch (err) {
+    console.error('Comix chapter error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not resolve Comix chapter' });
+  }
+});
+
+const UNIFIED_GENRE_TAGS = [
+  { id: 'yuri', name: 'Girls Love (Yuri)', comix: '13', mangakatana: 'yuri', lilymanga: 'yuri', weebcentral: 'Yuri', dynasty: 'yuri', mdName: 'Yuri' },
+  { id: 'romance', name: 'Romance', comix: '23', mangakatana: 'romance', lilymanga: 'romance', weebcentral: 'Romance', dynasty: 'romance', mdName: 'Romance' },
+  { id: 'comedy', name: 'Comedy', comix: '9', mangakatana: 'comedy', lilymanga: 'comedy', weebcentral: 'Comedy', dynasty: 'comedy', mdName: 'Comedy' },
+  { id: 'drama', name: 'Drama', comix: '11', mangakatana: 'drama', lilymanga: 'drama', weebcentral: 'Drama', dynasty: 'drama', mdName: 'Drama' },
+  { id: 'fantasy', name: 'Fantasy', comix: '12', mangakatana: 'fantasy', lilymanga: 'fantasy', weebcentral: 'Fantasy', dynasty: 'fantasy', mdName: 'Fantasy' },
+  { id: 'isekai', name: 'Isekai', comix: '16', mangakatana: 'isekai', lilymanga: 'isekai', weebcentral: 'Isekai', dynasty: '', mdName: 'Isekai' },
+  { id: 'slice_of_life', name: 'Slice of Life', comix: '25', mangakatana: 'slice-of-life', lilymanga: 'slice-of-life', weebcentral: 'Slice of Life', dynasty: 'slice_of_life', mdName: 'Slice of Life' },
+  { id: 'school_life', name: 'School Life', comix: '', mangakatana: 'school-life', lilymanga: 'school-life', weebcentral: 'School Life', dynasty: 'school_life', mdName: 'School Life' },
+  { id: 'action', name: 'Action', comix: '6', mangakatana: 'action', lilymanga: 'action', weebcentral: 'Action', dynasty: 'action', mdName: 'Action' },
+  { id: 'supernatural', name: 'Supernatural', comix: '', mangakatana: 'supernatural', lilymanga: 'supernatural', weebcentral: 'Supernatural', dynasty: 'supernatural', mdName: 'Supernatural' },
+  { id: 'psychological', name: 'Psychological', comix: '22', mangakatana: 'psychological', lilymanga: 'psychological', weebcentral: 'Psychological', dynasty: 'psychological', mdName: 'Psychological' }
+];
+
+app.get('/api/online/tags', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+  res.json({
+    ok: true,
+    tags: UNIFIED_GENRE_TAGS.map(t => ({ id: t.id, name: t.name, group: 'genre' }))
+  });
+});
+
+function withTimeout(promise, ms = 7500) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout')), ms);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
+app.get('/api/online/search-all', async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
-    const rawTag = String(req.query.tag || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    const cacheKey = `kk|${rawTag}|${q.toLowerCase()}`;
+    const rawLang = String(req.query.lang || 'en').trim().toLowerCase() || 'en';
+    const rawTag = String(req.query.tag || '').trim().toLowerCase();
+    const cacheKey = `all|${rawLang}|${rawTag}|${q.toLowerCase()}`;
     const hit = altListCache.get(cacheKey);
     if (hit && (Date.now() - hit.fetchedAt) < ALT_LIST_TTL_MS) {
       return res.json(hit);
     }
 
-    let url = 'https://www.mangakakalot.gg/genre/all?type=topview&state=all&page=1';
-    if (q) {
-      const qSlug = q.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || encodeURIComponent(q);
-      url = `https://www.mangakakalot.gg/search/story/${qSlug}`;
-    } else if (rawTag) {
-      url = `https://www.mangakakalot.gg/genre/${encodeURIComponent(rawTag)}`;
+    const tagEntry = UNIFIED_GENRE_TAGS.find(t => t.id === rawTag || t.name.toLowerCase() === rawTag) || null;
+    let mdTagId = '';
+    if (tagEntry && mdTagsCache?.tags?.length) {
+      mdTagId = mdTagsCache.tags.find(t => t.name.toLowerCase() === tagEntry.mdName.toLowerCase())?.id || '';
     }
-    const html = await fetchText(url, { 'Referer': 'https://www.mangakakalot.gg/' });
-    const items = parseMangaKakalotListHtml(html).slice(0, 14);
 
-    // Enrich top 6 cards with synopsis, tags & chapter counts
-    await Promise.all(items.slice(0, 6).map(async item => {
-      try {
-        const detail = await loadMangaKakalotSeries(item.id, false);
-        const m = detail.manga;
-        if (m?.description) item.description = m.description;
-        if (m?.author && !item.author) item.author = m.author;
-        if (m?.status && !item.status) item.status = m.status;
-        if (m?.tags?.length) {
-          item.tags = m.tags;
-          item.genres = m.genres;
-        }
-        if (detail.totalChapters) item.hostedChapters = detail.totalChapters;
-        const lastVol = detail.volumes?.[detail.volumes.length - 1];
-        const lastCh = lastVol?.chapters?.[lastVol.chapters.length - 1];
-        if (lastCh && lastCh.num !== undefined) item.latestChapter = String(lastCh.num);
-      } catch (_) {}
-    }));
+    const sources = [
+      { key: 'mangadex', label: 'MangaDex', run: () => fetchMangaDexList({ q, lang: rawLang, tag: mdTagId, limit: 8 }) },
+      { key: 'comix', label: 'Comix', run: () => fetchComixList({ q, tag: tagEntry ? tagEntry.comix : '' }) },
+      { key: 'mangakatana', label: 'MangaKatana', run: () => fetchMangaKatanaList({ q, tag: tagEntry ? tagEntry.mangakatana : '' }) },
+      { key: 'lilymanga', label: 'LilyManga', run: () => fetchLilyMangaList({ q, tag: tagEntry ? tagEntry.lilymanga : '' }) },
+      { key: 'weebcentral', label: 'WeebCentral', run: () => fetchWeebCentralList({ q, tag: tagEntry ? tagEntry.weebcentral : '' }) },
+      { key: 'dynasty', label: 'Dynasty Scans', run: () => fetchDynastyList({ q, tag: tagEntry ? tagEntry.dynasty : '' }) }
+    ];
 
-    const payload = { ok: true, source: 'mangakakalot', q, tag: rawTag, fetchedAt: Date.now(), mangas: items };
+    const settled = await Promise.allSettled(sources.map(s => withTimeout(s.run(), 8000)));
+    const combined = [];
+    const sourceStats = [];
+
+    settled.forEach((result, i) => {
+      const s = sources[i];
+      if (result.status === 'fulfilled' && result.value?.mangas) {
+        const list = result.value.mangas.slice(0, 6).map(item => ({
+          ...item,
+          source: item.source || s.key
+        }));
+        combined.push(...list);
+        sourceStats.push({ source: s.key, label: s.label, ok: true, count: list.length });
+      } else {
+        sourceStats.push({ source: s.key, label: s.label, ok: false, count: 0 });
+      }
+    });
+
+    const ranked = rankMultiSourceResults(combined, q).slice(0, 30);
+    const payload = {
+      ok: true,
+      source: 'all',
+      q,
+      tag: rawTag,
+      lang: rawLang,
+      fetchedAt: Date.now(),
+      mangas: ranked,
+      sourceStats
+    };
     if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
     altListCache.set(cacheKey, payload);
     res.json(payload);
   } catch (err) {
-    console.error('MangaKakalot list error:', err);
-    res.status(502).json({ ok: false, error: err.message || 'Could not reach MangaKakalot' });
-  }
-});
-
-app.get('/api/mangakakalot/manga', async (req, res) => {
-  try {
-    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
-    const payload = await loadMangaKakalotSeries(req.query.id || '', refresh);
-    res.json(payload);
-  } catch (err) {
-    console.error('MangaKakalot manga error:', err);
-    res.status(502).json({ ok: false, error: err.message || 'Could not load MangaKakalot series' });
-  }
-});
-
-app.get('/api/mangakakalot/chapter', async (req, res) => {
-  try {
-    const rawId = String(req.query.id || '').trim().replace(/^\/+|\/+$/g, '');
-    if (!/^[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(rawId)) {
-      return res.status(400).json({ ok: false, error: 'Invalid MangaKakalot chapter ID' });
-    }
-    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
-    const cacheKey = `kk|${rawId}`;
-    const hit = altChapterCache.get(cacheKey);
-    if (!refresh && hit && (Date.now() - hit.fetchedAt) < ALT_CHAPTER_TTL_MS) {
-      return res.json(hit);
-    }
-    const html = await fetchText(`https://www.mangakakalot.gg/manga/${rawId}`, {
-      'Referer': 'https://www.mangakakalot.gg/'
-    });
-    const urls = parseMangaKakalotPageUrls(html);
-    if (!urls.length) throw new Error('No pages found for MangaKakalot chapter');
-    const payload = { ok: true, source: 'mangakakalot', chapterId: rawId, fetchedAt: Date.now(), dataUrls: urls, dataSaverUrls: urls };
-    if (altChapterCache.size > 150) altChapterCache.delete(altChapterCache.keys().next().value);
-    altChapterCache.set(cacheKey, payload);
-    res.json(payload);
-  } catch (err) {
-    console.error('MangaKakalot chapter error:', err);
-    res.status(502).json({ ok: false, error: err.message || 'Could not resolve MangaKakalot chapter' });
+    console.error('Unified search-all error:', err);
+    res.status(502).json({ ok: false, error: err.message || 'Could not search sources' });
   }
 });
 
@@ -1175,17 +1332,17 @@ app.get('/api/alt/page', async (req, res) => {
     dynasty: 'https://dynasty-scans.com/',
     weebcentral: 'https://weebcentral.com/',
     mangakatana: 'https://mangakatana.com/',
-    lilymanga: 'https://lilymanga.net/',
-    mangakakalot: 'https://www.mangakakalot.gg/'
+    lilymanga: 'https://lilymanga.net/'
   };
-  const referer = refererMap[source] || 'https://weebcentral.com/';
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+  };
+  // Comix CDNs reject requests containing a Referer header with HTTP 403
+  if (source !== 'comix') {
+    headers['Referer'] = refererMap[source] || 'https://weebcentral.com/';
+  }
   try {
-    const upstream = await fetch(target, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        'Referer': referer
-      }
-    });
+    const upstream = await fetch(target, { headers });
     if (!upstream.ok) {
       return res.status(upstream.status).json({ error: `Upstream page returned ${upstream.status}` });
     }
