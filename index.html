@@ -1071,17 +1071,23 @@ let driveBackendAvailable = null;
 const BACKEND_URL_KEY = 'erlanyomi.backendUrl';
 let backendBaseUrl = (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '');
 function isOnlineSource(t){
-  return t === 'mangadex' || t === 'weebcentral' || t === 'dynasty';
+  return t === 'mangadex' || t === 'weebcentral' || t === 'dynasty' || t === 'mangakatana' || t === 'lilymanga' || t === 'mangakakalot';
+}
+function isAltOnlineSource(t){
+  return t === 'weebcentral' || t === 'dynasty' || t === 'mangakatana' || t === 'lilymanga' || t === 'mangakakalot';
 }
 function onlineSourceLabel(t){
   if(t === 'weebcentral') return 'WeebCentral';
   if(t === 'dynasty') return 'Dynasty Scans';
+  if(t === 'mangakatana') return 'MangaKatana';
+  if(t === 'lilymanga') return 'LilyManga';
+  if(t === 'mangakakalot') return 'MangaKakalot';
   return 'MangaDex';
 }
 let onlineCatalogOpen = false;
 let onlineCatalog = {
   source:'mangadex', loading:false, error:null, query:'', lang:'en', tag:'',
-  tags:[], tagsBySource:{ mangadex:[], weebcentral:[], dynasty:[] }, tagsLoading:false,
+  tags:[], tagsBySource:{ mangadex:[], weebcentral:[], dynasty:[], mangakatana:[], lilymanga:[], mangakakalot:[] }, tagsLoading:false,
   items:[], unavailable:[], backendMissing:false
 };
 const mdPendingChapters = new Map();
@@ -1570,7 +1576,7 @@ function altProxyPageUrl(source, rawUrl){
 }
 
 function mdProxyPageUrl(rawUrl, sourceType = 'mangadex'){
-  if(sourceType === 'weebcentral' || sourceType === 'dynasty'){
+  if(isAltOnlineSource(sourceType)){
     return altProxyPageUrl(sourceType, rawUrl);
   }
   return apiEndpoint(`/api/mangadex/page?url=${encodeURIComponent(String(rawUrl || '').trim())}`);
@@ -1769,22 +1775,41 @@ async function ensureOnlineCatalogTags(src = onlineCatalog.source){
     if(onlineCatalog.source === source) onlineCatalog.tags = cached;
     return;
   }
-  if(source === 'weebcentral' && window.ErlanAltSourcesParser?.WEEBCENTRAL_TAGS){
-    const tags = window.ErlanAltSourcesParser.WEEBCENTRAL_TAGS.map(n => ({ id: n, name: n, group: 'genre' }));
+  const parser = window.ErlanAltSourcesParser;
+  if(source === 'weebcentral' && parser?.WEEBCENTRAL_TAGS){
+    const tags = parser.WEEBCENTRAL_TAGS.map(n => ({ id: n, name: n, group: 'genre' }));
     onlineCatalog.tagsBySource.weebcentral = tags;
     if(onlineCatalog.source === 'weebcentral') onlineCatalog.tags = tags;
     return;
   }
-  if(source === 'dynasty' && window.ErlanAltSourcesParser?.DYNASTY_TAGS){
-    const tags = window.ErlanAltSourcesParser.DYNASTY_TAGS.map(n => ({ id: n.toLowerCase().replace(/\s+/g, '_'), name: n, group: 'genre' }));
+  if(source === 'dynasty' && parser?.DYNASTY_TAGS){
+    const tags = parser.DYNASTY_TAGS.map(n => ({ id: n.toLowerCase().replace(/\s+/g, '_'), name: n, group: 'genre' }));
     onlineCatalog.tagsBySource.dynasty = tags;
     if(onlineCatalog.source === 'dynasty') onlineCatalog.tags = tags;
+    return;
+  }
+  if(source === 'mangakatana' && parser?.MANGAKATANA_TAGS){
+    const tags = parser.MANGAKATANA_TAGS.map(t => ({ id: t.id, name: t.name, group: 'genre' }));
+    onlineCatalog.tagsBySource.mangakatana = tags;
+    if(onlineCatalog.source === 'mangakatana') onlineCatalog.tags = tags;
+    return;
+  }
+  if(source === 'lilymanga' && parser?.LILYMANGA_TAGS){
+    const tags = parser.LILYMANGA_TAGS.map(t => ({ id: t.id, name: t.name, group: 'genre' }));
+    onlineCatalog.tagsBySource.lilymanga = tags;
+    if(onlineCatalog.source === 'lilymanga') onlineCatalog.tags = tags;
+    return;
+  }
+  if(source === 'mangakakalot' && parser?.MANGAKAKALOT_TAGS){
+    const tags = parser.MANGAKAKALOT_TAGS.map(t => ({ id: t.id, name: t.name, group: 'genre' }));
+    onlineCatalog.tagsBySource.mangakakalot = tags;
+    if(onlineCatalog.source === 'mangakakalot') onlineCatalog.tags = tags;
     return;
   }
   if(onlineCatalog.tagsLoading) return;
   onlineCatalog.tagsLoading = true;
   try{
-    const ep = source === 'weebcentral' ? '/api/weebcentral/tags' : (source === 'dynasty' ? '/api/dynasty/tags' : '/api/mangadex/tags');
+    const ep = isAltOnlineSource(source) ? `/api/${source}/tags` : '/api/mangadex/tags';
     const res = await fetch(apiEndpoint(ep));
     const ct = res.headers.get('content-type') || '';
     if(res.ok && ct.includes('application/json')){
@@ -1817,10 +1842,8 @@ async function fetchOnlineCatalogList(){
   try{
     const tagParam = onlineCatalog.tag ? `&tag=${encodeURIComponent(onlineCatalog.tag)}` : '';
     let path = '';
-    if(src === 'weebcentral'){
-      path = `/api/weebcentral/list?q=${encodeURIComponent(onlineCatalog.query)}${tagParam}`;
-    } else if(src === 'dynasty'){
-      path = `/api/dynasty/list?q=${encodeURIComponent(onlineCatalog.query)}${tagParam}`;
+    if(isAltOnlineSource(src)){
+      path = `/api/${src}/list?q=${encodeURIComponent(onlineCatalog.query)}${tagParam}`;
     } else {
       path = `/api/mangadex/list?q=${encodeURIComponent(onlineCatalog.query)}&lang=${encodeURIComponent(onlineCatalog.lang)}&limit=18${tagParam}`;
     }
@@ -1868,8 +1891,8 @@ function toggleOnlineCatalog(){
 
 function onlineSeriesDetailEndpoint(source, seriesId, refresh = false){
   const qRefresh = refresh ? 'refresh=1' : '';
-  if(source === 'weebcentral'){
-    return apiEndpoint(`/api/weebcentral/manga?id=${encodeURIComponent(seriesId)}${qRefresh ? '&' + qRefresh : ''}`);
+  if(source === 'weebcentral' || source === 'mangakatana' || source === 'lilymanga' || source === 'mangakakalot'){
+    return apiEndpoint(`/api/${source}/manga?id=${encodeURIComponent(seriesId)}${qRefresh ? '&' + qRefresh : ''}`);
   }
   if(source === 'dynasty'){
     return apiEndpoint(`/api/dynasty/manga/${encodeURIComponent(seriesId)}${qRefresh ? '?' + qRefresh : ''}`);
@@ -1887,7 +1910,7 @@ function openOnlinePreviewModal(mdMangaId, isUnavailable = false){
   const o = makeOverlay('onlinePreviewModal', 'min(580px,95vw)');
   const box = o.querySelector('.modal');
   const coverSrc = mdCoverUrl(item.coverLargeUrl || item.coverUrl);
-  const proxyCover = (src === 'weebcentral' || src === 'dynasty') && (item.coverLargeUrl || item.coverUrl)
+  const proxyCover = isAltOnlineSource(src) && (item.coverLargeUrl || item.coverUrl)
     ? altProxyPageUrl(src, item.coverLargeUrl || item.coverUrl) : '';
   const inLib = findOnlineSeriesManga(item.id, src);
 
@@ -1942,7 +1965,7 @@ function openOnlinePreviewModal(mdMangaId, isUnavailable = false){
   };
   renderPreviewContent();
 
-  if(!item.description && (src === 'weebcentral' || src === 'dynasty') && !item._fetchingMeta){
+  if(!item.description && isAltOnlineSource(src) && !item._fetchingMeta){
     item._fetchingMeta = true;
     renderPreviewContent();
     fetch(onlineSeriesDetailEndpoint(src, item.id, false))
@@ -2181,19 +2204,22 @@ async function renderLibrary(){
     const sub = `${m.events.length} counts · Vol ${m.volume} · Ch ${m.chapter} · p. ${m.page}`;
     const pct = progressPct(m);
     const lastRead = m.lastReadAt ? relTime(m.lastReadAt) : 'Not read yet';
-    const badge = m.sourceType === 'mangadex'
-      ? '<span class="badge online">🌐 MangaDex · 0B</span>'
-      : (m.sourceType === 'weebcentral'
-          ? '<span class="badge online">📚 WeebCentral · 0B</span>'
-          : (m.sourceType === 'dynasty'
-              ? '<span class="badge online">🌸 Dynasty · 0B</span>'
-              : (m.sourceType === 'gdrive'
-                  ? '<span class="badge gdrive">☁️ Drive · 0B</span>'
-                  : (m.sourceType === 'folder'
-                      ? '<span class="badge linked">🔗 folder</span>'
-                      : (m.sourceType === 'uploaded'
-                          ? '<span class="badge uploaded">📦 uploaded</span>'
-                          : '<span class="badge missing">⚠ no files</span>')))));
+    const badgeMap = {
+      mangadex: '<span class="badge online">🌐 MangaDex · 0B</span>',
+      weebcentral: '<span class="badge online">📚 WeebCentral · 0B</span>',
+      dynasty: '<span class="badge online">🌸 Dynasty · 0B</span>',
+      mangakatana: '<span class="badge online">🗡️ MangaKatana · 0B</span>',
+      lilymanga: '<span class="badge online">🌷 LilyManga · 0B</span>',
+      mangakakalot: '<span class="badge online">📖 MangaKakalot · 0B</span>'
+    };
+    const badge = badgeMap[m.sourceType]
+      || (m.sourceType === 'gdrive'
+          ? '<span class="badge gdrive">☁️ Drive · 0B</span>'
+          : (m.sourceType === 'folder'
+              ? '<span class="badge linked">🔗 folder</span>'
+              : (m.sourceType === 'uploaded'
+                  ? '<span class="badge uploaded">📦 uploaded</span>'
+                  : '<span class="badge missing">⚠ no files</span>')));
     const coverHTML = m.coverKey
       ? `<img src="" data-cover="${esc(m.coverKey)}" data-mid="${m.id}" alt="" referrerpolicy="no-referrer">`
       : `<div class="nofile">${m.sourceType === 'none'
@@ -2277,11 +2303,12 @@ async function renderLibrary(){
       item.hostedChapters ? `${item.hostedChapters} ch` : (item.status || '')
     ].filter(Boolean).join(' · ');
     const coverSrc = mdCoverUrl(item.coverUrl);
-    const proxyCover = (src === 'weebcentral' || src === 'dynasty') && item.coverUrl
+    const proxyCover = isAltOnlineSource(src) && item.coverUrl
       ? altProxyPageUrl(src, item.coverUrl) : '';
+    const iconFallback = { dynasty: '🌸', weebcentral: '📚', mangakatana: '🗡️', lilymanga: '🌷', mangakakalot: '📖' }[src] || '🌐';
     const coverHtml = coverSrc
       ? `<img class="drive-cat-cover" src="${esc(coverSrc)}"${proxyCover ? ` data-alt-fallback="${esc(proxyCover)}" onerror="if(this.dataset.altFallback&&this.src!==this.dataset.altFallback){this.src=this.dataset.altFallback;}"` : ''} referrerpolicy="no-referrer" alt="">`
-      : `<div class="drive-cat-cover">${src === 'dynasty' ? '🌸' : (src === 'weebcentral' ? '📚' : '🌐')}</div>`;
+      : `<div class="drive-cat-cover">${iconFallback}</div>`;
     const genreHtml = (item.tags && item.tags.length ? item.tags : (item.genres || []).map(g => ({ id: '', name: g })))
       .slice(0, 4)
       .map(t => `<button type="button" class="online-genre-chip" data-act="filterOnlineGenre" data-tag-id="${esc(t.id || '')}" data-tag-name="${esc(t.name)}" title="Filter by ${esc(t.name)}">${esc(t.name)}</button>`)
@@ -2362,18 +2389,27 @@ async function renderLibrary(){
   const sourceSel = `<select class="lib-select" id="onlineSourceSel" aria-label="Browse source">
     <option value="mangadex"${onlineCatalog.source==='mangadex'?' selected':''}>Source: MangaDex</option>
     <option value="weebcentral"${onlineCatalog.source==='weebcentral'?' selected':''}>Source: WeebCentral (Complete)</option>
+    <option value="mangakatana"${onlineCatalog.source==='mangakatana'?' selected':''}>Source: MangaKatana (Complete)</option>
+    <option value="lilymanga"${onlineCatalog.source==='lilymanga'?' selected':''}>Source: LilyManga (Yuri / GL)</option>
     <option value="dynasty"${onlineCatalog.source==='dynasty'?' selected':''}>Source: Dynasty Scans (Yuri)</option>
+    <option value="mangakakalot"${onlineCatalog.source==='mangakakalot'?' selected':''}>Source: MangaKakalot (Archive)</option>
   </select>`;
-  const catalogTitle = onlineCatalog.source === 'dynasty'
-    ? '🌸 Browse Online (Dynasty Scans · Yuri)'
-    : (onlineCatalog.source === 'weebcentral'
-        ? '📚 Browse Online (WeebCentral · Complete English)'
-        : '🌐 Browse Online (MangaDex)');
-  const searchPlaceholder = onlineCatalog.source === 'dynasty'
-    ? 'Search Yuri manga on Dynasty Scans…'
-    : (onlineCatalog.source === 'weebcentral'
-        ? 'Search WeebCentral (complete English chapters)…'
-        : 'Search any manga title (leave blank for popular)…');
+  const catalogTitleMap = {
+    dynasty: '🌸 Browse Online (Dynasty Scans · Yuri)',
+    weebcentral: '📚 Browse Online (WeebCentral · Complete English)',
+    mangakatana: '🗡️ Browse Online (MangaKatana · Complete)',
+    lilymanga: '🌷 Browse Online (LilyManga · Yuri / GL)',
+    mangakakalot: '📖 Browse Online (MangaKakalot · Archive)'
+  };
+  const catalogTitle = catalogTitleMap[onlineCatalog.source] || '🌐 Browse Online (MangaDex)';
+  const searchPlaceholderMap = {
+    dynasty: 'Search Yuri manga on Dynasty Scans…',
+    weebcentral: 'Search WeebCentral (complete English chapters)…',
+    mangakatana: 'Search MangaKatana (full chapters, incl. Villainess)…',
+    lilymanga: 'Search Yuri / GL manga on LilyManga…',
+    mangakakalot: 'Search MangaKakalot archive…'
+  };
+  const searchPlaceholder = searchPlaceholderMap[onlineCatalog.source] || 'Search any manga title (leave blank for popular)…';
   const searchRow = `<div class="online-search-row">
       ${sourceSel}
       <input class="lib-search" id="onlineSearchInput" type="search" placeholder="${searchPlaceholder}" value="${esc(onlineCatalog.query)}">
@@ -2461,6 +2497,9 @@ async function renderLibrary(){
   `;
   const onlineInp = document.getElementById('onlineSearchInput');
   if(onlineInp){
+    onlineInp.addEventListener('input', () => {
+      onlineCatalog.query = onlineInp.value;
+    });
     onlineInp.addEventListener('keydown', e => {
       if(e.key === 'Enter'){
         onlineCatalog.query = onlineInp.value.trim();
@@ -2473,15 +2512,18 @@ async function renderLibrary(){
     fetchOnlineCatalogList();
   });
   document.getElementById('onlineGenreSel')?.addEventListener('change', e => {
+    onlineCatalog.query = (document.getElementById('onlineSearchInput')?.value || '').trim();
     onlineCatalog.tag = e.target.value || '';
     fetchOnlineCatalogList();
   });
   document.getElementById('onlineLangSel')?.addEventListener('change', e => {
+    onlineCatalog.query = (document.getElementById('onlineSearchInput')?.value || '').trim();
     onlineCatalog.lang = e.target.value || 'en';
     fetchOnlineCatalogList();
   });
   document.getElementById('onlineSourceSel')?.addEventListener('change', e => {
     const nextSrc = e.target.value || 'mangadex';
+    onlineCatalog.query = (document.getElementById('onlineSearchInput')?.value || '').trim();
     onlineCatalog.source = nextSrc;
     onlineCatalog.tag = '';
     ensureOnlineCatalogTags(nextSrc);
@@ -2524,7 +2566,7 @@ async function renderLibrary(){
       if(!m) return;
       if(isOnlineSource(m.sourceType) || String(key).startsWith('http://') || String(key).startsWith('https://')){
         img.referrerPolicy = 'no-referrer';
-        if(m.sourceType === 'weebcentral' || m.sourceType === 'dynasty'){
+        if(isAltOnlineSource(m.sourceType)){
           const fallback = altProxyPageUrl(m.sourceType, key);
           img.onerror = () => {
             img.onerror = null;
@@ -2989,8 +3031,11 @@ function openStructure(id){
         <b>⚠️ Chapter Gap Detected (${gaps.length}):</b> ${gaps.slice(0,3).join(' · ')}${gaps.length>3?'…':''}
         <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
           ${m.sourceType==='mangadex'?`<button class="btn primary" style="padding:5px 9px;font-size:11px" data-st-check-groups>🔍 Check All Languages</button>`:''}
+          <button class="btn" style="padding:5px 9px;font-size:11px" data-st-search-alt="mangakatana">🗡️ Find on MangaKatana</button>
+          <button class="btn" style="padding:5px 9px;font-size:11px" data-st-search-alt="lilymanga">🌷 Find on LilyManga (Yuri)</button>
           <button class="btn" style="padding:5px 9px;font-size:11px" data-st-search-alt="weebcentral">📚 Find on WeebCentral</button>
           <button class="btn" style="padding:5px 9px;font-size:11px" data-st-search-alt="dynasty">🌸 Find on Dynasty (Yuri)</button>
+          <button class="btn" style="padding:5px 9px;font-size:11px" data-st-search-alt="mangakakalot">📖 Find on MangaKakalot</button>
           <button class="btn" style="padding:5px 9px;font-size:11px" data-st-add-placeholder>➕ Placeholder</button>
         </div>
       </div>`;
@@ -3682,12 +3727,17 @@ async function ensureChapterReady(m, ch, forceRefresh = false){
   const pendKey = `${src}:${ch.mdChapterId}${forceRefresh ? ':refresh' : ''}`;
   if(mdPendingChapters.has(pendKey)) return mdPendingChapters.get(pendKey);
   const promise = (async () => {
-    const baseEp = src === 'weebcentral'
-      ? `/api/weebcentral/chapter/${encodeURIComponent(ch.mdChapterId)}`
-      : (src === 'dynasty'
-          ? `/api/dynasty/chapter/${encodeURIComponent(ch.mdChapterId)}`
-          : `/api/mangadex/chapter/${encodeURIComponent(ch.mdChapterId)}`);
-    const res = await fetch(apiEndpoint(`${baseEp}${forceRefresh ? '?refresh=1' : ''}`));
+    let chapterReq = '';
+    if(src === 'weebcentral'){
+      chapterReq = `/api/weebcentral/chapter/${encodeURIComponent(ch.mdChapterId)}${forceRefresh ? '?refresh=1' : ''}`;
+    } else if(src === 'dynasty'){
+      chapterReq = `/api/dynasty/chapter/${encodeURIComponent(ch.mdChapterId)}${forceRefresh ? '?refresh=1' : ''}`;
+    } else if(src === 'mangakatana' || src === 'lilymanga' || src === 'mangakakalot'){
+      chapterReq = `/api/${src}/chapter?id=${encodeURIComponent(ch.mdChapterId)}${forceRefresh ? '&refresh=1' : ''}`;
+    } else {
+      chapterReq = `/api/mangadex/chapter/${encodeURIComponent(ch.mdChapterId)}${forceRefresh ? '?refresh=1' : ''}`;
+    }
+    const res = await fetch(apiEndpoint(chapterReq));
     const ct = res.headers.get('content-type') || '';
     if(!ct.includes('application/json')) throw new Error('no-mangadex');
     const data = await res.json();

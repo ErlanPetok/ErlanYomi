@@ -313,6 +313,104 @@ test('altSourcesParser parses Dynasty Scans search, series JSON, and chapter pag
   assert.equal(altSourcesParser.isAllowedAltImageUrl('https://evil.example.com/1.webp', 'dynasty'), false);
 });
 
+test('altSourcesParser parses MangaKatana list, series chapters, and page arrays', () => {
+  const mkList = `
+    <div id="book_list">
+      <div class="item" data-id="24970">
+        <div class="media"><img src="https://mangakatana.com/imgs/cover/09c/19/3ae6e.jpg"></div>
+        <div class="status ongoing"><i></i> Ongoing</div>
+        <h3 class="title"><a href="https://mangakatana.com/manga/i-favor-the-villainess.24970">I Favor the Villainess</a><span> - Update chapter 66</span></h3>
+        <div class="genres"><a href="https://mangakatana.com/genre/yuri">Yuri</a><a href="https://mangakatana.com/genre/isekai">Isekai</a></div>
+        <div class="summary">Rei wakes up as the protagonist.</div>
+      </div>
+    </div>
+  `;
+  const list = altSourcesParser.parseMangaKatanaListHtml(mkList);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, 'i-favor-the-villainess.24970');
+  assert.equal(list[0].latestChapter, '66');
+  assert.deepEqual(list[0].genres, ['Yuri', 'Isekai']);
+
+  const mkSeries = `
+    <div class="cover"><img src="https://mangakatana.com/imgs/cover/09c/19/3ae6e.jpg"></div>
+    <h1 class="heading">I Favor the Villainess</h1>
+    <div class="d-cell-small value authors"><a href="#">Inori</a></div>
+    <div class="genres"><a href="https://mangakatana.com/genre/yuri">Yuri</a></div>
+    <div class="d-cell-small value status ongoing">Ongoing</div>
+    <div class="summary"><p>Summary text here.<br>Links: twitter</p></div>
+    <div class="chapters"><table><tbody>
+      <tr><td><div class="chapter"><a href="https://mangakatana.com/manga/i-favor-the-villainess.24970/c45">Chapter 45: Stalemate</a></div></td></tr>
+      <tr><td><div class="chapter"><a href="https://mangakatana.com/manga/i-favor-the-villainess.24970/c44">Chapter 44: Sweet Candy</a></div></td></tr>
+    </tbody></table></div>
+  `;
+  const parsed = altSourcesParser.parseMangaKatanaSeriesHtml(mkSeries, 'i-favor-the-villainess.24970');
+  assert.equal(parsed.totalChapters, 2);
+  assert.deepEqual(parsed.volumes[0].chapters.map(c => [c.num, c.mdChapterId]), [
+    [44, 'i-favor-the-villainess.24970/c44'],
+    [45, 'i-favor-the-villainess.24970/c45']
+  ]);
+
+  const pages = altSourcesParser.parseMangaKatanaPageUrls(`var thzq=['https://i1.mangakatana.com/token/abc/0.jpg','https://i1.mangakatana.com/token/abc/1.jpg'];`);
+  assert.deepEqual(pages, [
+    'https://i1.mangakatana.com/token/abc/0.jpg',
+    'https://i1.mangakatana.com/token/abc/1.jpg'
+  ]);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://i1.mangakatana.com/token/abc/0.jpg', 'mangakatana'), true);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://evil.example.com/0.jpg', 'mangakatana'), false);
+});
+
+test('altSourcesParser parses LilyManga and MangaKakalot feeds and validates image hosts', () => {
+  const lilyList = `
+    <div class="page-item-detail manga">
+      <div class="item-thumb"><a href="https://lilymanga.net/comic/i-favor-the-villainess/chapter-65/"><img src="https://lilymanga.net/wp-content/uploads/cov.jpg"><span class="quick-chapter-link">85 chapters</span></a></div>
+      <div class="post-title"><h3><a href="https://lilymanga.net/comic/i-favor-the-villainess/">I Favor the Villainess</a></h3></div>
+      <div class="author meta"><a href="https://lilymanga.net/comic-author/inori/">Inori</a></div>
+    </div>
+  `;
+  const lilyItems = altSourcesParser.parseLilyMangaListHtml(lilyList);
+  assert.equal(lilyItems.length, 1);
+  assert.equal(lilyItems[0].id, 'i-favor-the-villainess');
+  assert.equal(lilyItems[0].hostedChapters, 85);
+
+  const lilyChHtml = `
+    <div class="reading-content">
+      <img id="image-0" src=" https://glcomic.lilymanga.net/WP-manga/data/abc/001.webp" class="wp-manga-chapter-img">
+      <img id="image-1" src="https://glcomic.lilymanga.net/WP-manga/data/abc/002.webp" class="wp-manga-chapter-img">
+    </div>
+  `;
+  assert.deepEqual(altSourcesParser.parseLilyMangaPageUrls(lilyChHtml), [
+    'https://glcomic.lilymanga.net/WP-manga/data/abc/001.webp',
+    'https://glcomic.lilymanga.net/WP-manga/data/abc/002.webp'
+  ]);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://glcomic.lilymanga.net/WP-manga/data/abc/001.webp', 'lilymanga'), true);
+
+  const kkList = `
+    <div class="story_item">
+      <a href="https://www.mangakakalot.gg/manga/i-favor-the-villainess"><img src="https://img-r2.2xstorage.com/thumb/vil.webp"></a>
+      <h3 class="story_name"><a href="https://www.mangakakalot.gg/manga/i-favor-the-villainess">I Favor The Villainess</a></h3>
+      <span>Author(s) : Inori</span>
+      <span>Chapter 65</span>
+    </div>
+  `;
+  const kkItems = altSourcesParser.parseMangaKakalotListHtml(kkList);
+  assert.equal(kkItems.length, 1);
+  assert.equal(kkItems[0].id, 'i-favor-the-villainess');
+  assert.equal(kkItems[0].latestChapter, '65');
+
+  const kkSeries = altSourcesParser.parseMangaKakalotSeriesHtml(
+    `<ul class="manga-info-text"><li><h1>I Favor The Villainess</h1></li><li>Author(s) : Updating, Inori</li><li>Status : Ongoing</li><li>Genres : <a href="https://www.mangakakalot.gg/genre/yuri">Yuri</a></li></ul><div id="contentBox">I Favor The Villainess summary: Story!</div>`,
+    { data: { chapters: [{ chapter_name: 'Chapter 46', chapter_slug: 'chapter-46', chapter_num: 46 }, { chapter_name: 'Chapter 45', chapter_slug: 'chapter-45', chapter_num: 45 }] } },
+    'i-favor-the-villainess'
+  );
+  assert.equal(kkSeries.totalChapters, 2);
+  assert.equal(kkSeries.manga.author, 'Inori');
+  assert.equal(kkSeries.manga.description, 'Story!');
+  assert.deepEqual(kkSeries.volumes[0].chapters.map(c => c.num), [45, 46]);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://img-r1.2xstorage.com/i-favor-the-villainess/65/0.webp', 'mangakakalot'), true);
+  assert.equal(altSourcesParser.isAllowedAltImageUrl('https://storage.waitst.com/zin/sakisome-complex/1/0.webp', 'mangakakalot'), true);
+});
+
+
 
 
 
