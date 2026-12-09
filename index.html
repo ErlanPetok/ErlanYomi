@@ -726,17 +726,6 @@
   .manga-meta-row{display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-size:10px;color:var(--dim)}
   .manga-tag{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:10px;color:var(--txt)}
   .manga-rating{color:#fbbf24;font-weight:700}
-  .updates-feed-panel{background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 8%,var(--panel)),var(--panel));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));border-radius:14px;padding:12px 14px;margin-bottom:14px}
-  .updates-feed-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
-  .updates-feed-title{font-weight:800;font-size:13px;display:flex;align-items:center;gap:8px}
-  .updates-feed-list{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto}
-  .updates-feed-row{display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:7px 10px;cursor:pointer;transition:border-color .15s}
-  .updates-feed-row:hover{border-color:var(--accent)}
-  .updates-feed-cover{width:36px;height:52px;border-radius:6px;object-fit:cover;background:var(--panel);flex:0 0 auto;overflow:hidden;display:grid;place-items:center;font-size:14px}
-  .updates-feed-cover img{width:100%;height:100%;object-fit:cover}
-  .updates-feed-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-  .updates-feed-name{font-weight:700;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .updates-feed-meta{font-size:11px;color:var(--dim)}
 
   /* ===== Stats: Streaks, Charts, Galleries ===== */
   .streak-panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:16px}
@@ -1055,9 +1044,7 @@ function defaultLibrary(){
     dailyActivity: {},
     goals: { pagesPerDay: 20, minsPerDay: 15 },
     backupIntervalDays: 3,
-    defaultDriveMode: 'preview',
-    recentUpdates: [],
-    lastAutoCheck: 0
+    defaultDriveMode: 'preview'
   };
 }
 let state = load();
@@ -1140,8 +1127,6 @@ function load(){
         if(!s.goals || typeof s.goals !== 'object') s.goals = { pagesPerDay: 20, minsPerDay: 15 };
         if(typeof s.backupIntervalDays !== 'number') s.backupIntervalDays = 3;
         if(!s.defaultDriveMode) s.defaultDriveMode = 'preview';
-        if(!Array.isArray(s.recentUpdates)) s.recentUpdates = [];
-        if(typeof s.lastAutoCheck !== 'number') s.lastAutoCheck = 0;
         return s;
       }
     }
@@ -2288,19 +2273,6 @@ async function checkAllLibraryUpdates(){
         m.newChaptersCount = (m.newChaptersCount || 0) + diff;
         libraryUpdateCheck.updated++;
         libraryUpdateCheck.addedTotal += diff;
-        if(!Array.isArray(state.recentUpdates)) state.recentUpdates = [];
-        state.recentUpdates.unshift({
-          id: 'upd_' + Date.now() + '_' + Math.random().toString(36).slice(2,5),
-          mangaId: m.id,
-          title: m.title,
-          sourceType: m.sourceType,
-          coverKey: m.coverKey || m.mdCoverUrl || '',
-          prevChapters: prevCh,
-          newChapters: nextCh,
-          added: diff,
-          updatedAt: Date.now()
-        });
-        if(state.recentUpdates.length > 20) state.recentUpdates.length = 20;
       }
     }catch(_){}
     finally{
@@ -2701,7 +2673,6 @@ async function renderLibrary(){
       </select>
     </div>
     <div class="lib-shelves">${shelfChips}</div>
-    ${updatesFeedBar}
     <div class="lib-grid">
       ${cards}
       <button class="add-manga" data-act="addManga">
@@ -2712,15 +2683,6 @@ async function renderLibrary(){
     </div>
     <p class="hint">Tap a card to read full-screen. The 📑 Vol / Ch button in the reader jumps between volumes and chapters; ⚙ opens reader settings; ✂ crops a panel or adds a quick note. New here? Tap <b>?</b> at the top for the guide.</p>
   `;
-  if(!libraryAutoCheckedThisSession){
-    libraryAutoCheckedThisSession = true;
-    const now = Date.now();
-    if(!state.lastAutoCheck || (now - state.lastAutoCheck) > 4 * 3600 * 1000){
-      state.lastAutoCheck = now;
-      save();
-      setTimeout(() => checkAllLibraryUpdates(), 1200);
-    }
-  }
   const onlineInp = document.getElementById('onlineSearchInput');
   if(onlineInp){
     onlineInp.addEventListener('input', () => {
@@ -6470,7 +6432,6 @@ function handleMainAction(e){
     if(act === 'toggleOnlineCatalog'){ toggleOnlineCatalog(); return; }
     if(act === 'closeOnlineCatalog'){ onlineCatalogOpen = false; renderLibrary(); return; }
     if(act === 'checkLibraryUpdates'){ checkAllLibraryUpdates(); return; }
-    if(act === 'clearUpdatesFeed'){ state.recentUpdates = []; save(); renderLibrary(); return; }
     if(act === 'addOnlineSeries'){ addOrOpenOnlineSeries(btn.dataset.mdId, false, '', btn.dataset.src || ''); return; }
     if(act === 'readOnlineSeries'){ addOrOpenOnlineSeries(btn.dataset.mdId, true, '', btn.dataset.src || ''); return; }
     if(act === 'previewOnlineSeries'){ openOnlinePreviewModal(btn.dataset.mdId, false, btn.dataset.src || ''); return; }
