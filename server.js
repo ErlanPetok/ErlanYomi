@@ -66,7 +66,7 @@ let mdTagsCache = null;
 app.use('/api', (req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -1141,28 +1141,30 @@ async function fetchComixList(query = {}) {
     params.genres_mode = 'and';
   }
 
-  const data = await callComixApi('/manga', params);
+  let data;
+  try {
+    data = await callComixApi('/manga', params);
+  } catch (err) {
+    if (hit) {
+      return { ...hit, stale: true };
+    }
+    throw err;
+  }
   const items = parseComixListItems(data, COMIX_ORIGINS[0]).slice(0, 18);
 
-  // Enrich top 6 cards lightly using /manga/:hid only (never hitting /chapters during browse)
-  await Promise.all(items.slice(0, 6).map(async item => {
-    if (item.author && item.genres?.length && item.description) return;
-    try {
-      const cached = altMangaCache.get(`cmx|${item.id}`);
-      const raw = cached?.manga
-        ? null
-        : await callComixApi(`/manga/${encodeURIComponent(item.id)}`);
-      const parsed = cached || (raw ? parseComixSeriesData(raw, [], item.id, COMIX_ORIGINS[0]) : null);
-      const m = parsed?.manga;
-      if (m?.description && !item.description) item.description = m.description;
-      if (m?.author && !item.author) item.author = m.author;
-      if (m?.status && !item.status) item.status = m.status;
-      if (m?.tags?.length && !item.tags?.length) {
-        item.tags = m.tags;
-        item.genres = m.genres;
-      }
-    } catch (_) {}
-  }));
+  // Enrich from already-cached series details only (never burst /manga/:hid calls during browse)
+  for (const item of items) {
+    const cached = altMangaCache.get(`cmx|${item.id}`);
+    const m = cached?.manga;
+    if (!m) continue;
+    if (m.description && !item.description) item.description = m.description;
+    if (m.author && !item.author) item.author = m.author;
+    if (m.status && !item.status) item.status = m.status;
+    if (m.tags?.length && !item.tags?.length) {
+      item.tags = m.tags;
+      item.genres = m.genres;
+    }
+  }
 
   const payload = { ok: true, source: 'comix', q, tag: rawTag, fetchedAt: Date.now(), mangas: items };
   if (altListCache.size > 60) altListCache.delete(altListCache.keys().next().value);
@@ -1172,7 +1174,9 @@ async function fetchComixList(query = {}) {
 
 app.get('/api/comix/list', async (req, res) => {
   try {
-    res.json(await fetchComixList(req.query));
+    const payload = await fetchComixList(req.query);
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=120');
+    res.json(payload);
   } catch (err) {
     console.error('Comix list error:', err);
     res.status(502).json({ ok: false, error: err.message || 'Could not reach Comix' });
@@ -1482,6 +1486,7 @@ const STATIC_ASSETS = [
   ['/lib/driveParser.js', path.join(__dirname, 'lib', 'driveParser.js'), 'application/javascript; charset=utf-8'],
   ['/lib/mangadexParser.js', path.join(__dirname, 'lib', 'mangadexParser.js'), 'application/javascript; charset=utf-8'],
   ['/lib/altSourcesParser.js', path.join(__dirname, 'lib', 'altSourcesParser.js'), 'application/javascript; charset=utf-8'],
+  ['/lib/spreadAlignment.js', path.join(__dirname, 'lib', 'spreadAlignment.js'), 'application/javascript; charset=utf-8'],
   ['/lib/default-drive-catalog.json', path.join(__dirname, 'lib', 'default-drive-catalog.json'), 'application/json; charset=utf-8'],
   ['/sw.js', path.join(__dirname, 'sw.js'), 'application/javascript; charset=utf-8'],
   ['/manifest.webmanifest', path.join(__dirname, 'manifest.webmanifest'), 'application/manifest+json; charset=utf-8'],

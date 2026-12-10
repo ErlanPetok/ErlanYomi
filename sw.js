@@ -1,7 +1,7 @@
 /* ErlanYomi service worker: lets the app install and open offline.
    Network first when online so updates always arrive immediately. */
-const CACHE = 'erlanyomi-shell-v10';
-const SHELL = ['./', './index.html', './lib/driveParser.js', './lib/analytics.js', './lib/mangadexParser.js', './lib/altSourcesParser.js', './lib/default-drive-catalog.json', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'erlanyomi-shell-v11';
+const SHELL = ['./', './index.html', './lib/driveParser.js', './lib/analytics.js', './lib/mangadexParser.js', './lib/altSourcesParser.js', './lib/spreadAlignment.js', './lib/default-drive-catalog.json', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))));

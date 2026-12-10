@@ -530,6 +530,90 @@ test('altSourcesParser detects cross-volume gaps, fills missing chapters, and ra
   assert.equal(ranked[1].id, '3');
 });
 
+import spreadAlignment from '../lib/spreadAlignment.js';
+import comixClient from '../lib/comixClient.js';
+
+test('spreadAlignment pairs, shifts, inserts/removes empty spacers, handles wide spreads, and preserves all pages', () => {
+  // Default 6-page pairing: [1,2], [3,4], [5,6]
+  const defSpreads = spreadAlignment.buildChapterSpreads(6, { offset: 0, emptyBefore: [] });
+  assert.deepEqual(
+    defSpreads.map(sp => sp.map(s => s.type === 'blank' ? 'B' : s.pageNum)),
+    [[1, 2], [3, 4], [5, 6]]
+  );
+
+  // Offset=1: [1], [2,3], [4,5], [6]
+  const offSpreads = spreadAlignment.buildChapterSpreads(6, { offset: 1, emptyBefore: [] });
+  assert.deepEqual(
+    offSpreads.map(sp => sp.map(s => s.type === 'blank' ? 'B' : s.pageNum)),
+    [[1], [2, 3], [4, 5], [6]]
+  );
+
+  // Insert empty page before page 1: [B, 1], [2, 3], [4, 5], [6]
+  let cfg = spreadAlignment.insertEmptyPageBefore({ offset: 0, emptyBefore: [] }, 1);
+  const blankFirstSpreads = spreadAlignment.buildChapterSpreads(6, cfg);
+  assert.deepEqual(
+    blankFirstSpreads.map(sp => sp.map(s => s.type === 'blank' ? `B${s.beforePage}` : s.pageNum)),
+    [['B1', 1], [2, 3], [4, 5], [6]]
+  );
+
+  // Insert another empty page mid-chapter before page 4: ['B1', 1], [2, 3], ['B4', 4], [5, 6]
+  cfg = spreadAlignment.insertEmptyPageBefore(cfg, 4);
+  const midSpreads = spreadAlignment.buildChapterSpreads(6, cfg);
+  assert.deepEqual(
+    midSpreads.map(sp => sp.map(s => s.type === 'blank' ? `B${s.beforePage}` : s.pageNum)),
+    [['B1', 1], [2, 3], ['B4', 4], [5, 6]]
+  );
+
+  // Invariant: stepping forward across entire chapter visits every real page exactly once (0 skipped, 0 duplicated)
+  let visited = [];
+  let curPage = 1;
+  while (true) {
+    const idx = spreadAlignment.findSpreadIndexForPage(midSpreads, curPage);
+    for (const sl of midSpreads[idx]) {
+      if (sl.type === 'page') visited.push(sl.pageNum);
+    }
+    const step = spreadAlignment.stepSpreadPage(6, curPage, 1, cfg);
+    if (step.done === 'next') break;
+    curPage = step.page;
+  }
+  assert.deepEqual(visited, [1, 2, 3, 4, 5, 6]);
+
+  // Landscape spread on page 3 keeps p.3 solo cleanly: [1,2], [3], [4,5], [6]
+  const wideSpreads = spreadAlignment.buildChapterSpreads(6, { offset: 0, emptyBefore: [] }, p => p === 3);
+  assert.deepEqual(
+    wideSpreads.map(sp => sp.map(s => s.pageNum)),
+    [[1, 2], [3], [4, 5], [6]]
+  );
+
+  // Per-chapter vs per-manga scope persistence & resolution
+  const manga = { doubleAlign: null };
+  spreadAlignment.saveChapterAlignment(manga, 1, 5, { offset: 1, emptyBefore: [3] }, 'chapter');
+  spreadAlignment.saveChapterAlignment(manga, 1, 1, { offset: 1, emptyBefore: [1] }, 'manga');
+  assert.deepEqual(spreadAlignment.resolveChapterAlignment(manga, 1, 5), { offset: 1, emptyBefore: [3] });
+  assert.deepEqual(spreadAlignment.resolveChapterAlignment(manga, 1, 2), { offset: 1, emptyBefore: [1] });
+  // Removing chapter blank restores clean pairing
+  cfg = spreadAlignment.removeEmptyPageBefore(cfg, 4);
+  assert.deepEqual(cfg.emptyBefore, [1]);
+});
+
+test('comixClient classifies captcha/Cloudflare 403 errors and runs secure VM session', () => {
+  const capErr = comixClient.classify403Error(403, '{"message":"captcha_required"}', 'https://comix.li');
+  assert.equal(capErr.statusCode, 403);
+  assert.equal(capErr.isCaptcha, true);
+  assert.match(capErr.message, /captcha/i);
+
+  const cfErr = comixClient.classify403Error(403, '<html><title>Just a moment...</title>cf-browser-verification</html>', 'https://comix.li');
+  assert.equal(cfErr.statusCode, 403);
+  assert.equal(cfErr.isCloudflare, true);
+  assert.match(cfErr.message, /Cloudflare HTTP 403/i);
+
+  const fakeSecJs = 'function Ya(ax){ax.interceptors.request.use(c=>c);} function Q(){} function _a(){} function $a(){} export{Ya};';
+  const session = comixClient.buildSecureVmSession(fakeSecJs, 'https://comix.li');
+  assert.equal(session.origin, 'https://comix.li');
+  assert.equal(session.reqHooks.length, 1);
+});
+
+
 
 
 
