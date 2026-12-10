@@ -2632,6 +2632,38 @@ async function renderLibrary(){
                 : onlineResultsHtml))}
     </div>` : '';
 
+  const recentUpdates = Array.isArray(state.recentUpdates) ? state.recentUpdates : [];
+  const updatesFeedBar = recentUpdates.length ? `
+    <div class="updates-feed-panel">
+      <div class="updates-feed-head">
+        <div>
+          <div class="updates-feed-title">📢 Recent Chapter Updates (${recentUpdates.length})</div>
+          <div class="updates-feed-meta" style="margin-top:2px">Recently detected new chapters across your library.</div>
+        </div>
+        <span class="grow" style="flex:1"></span>
+        <button class="btn" style="padding:4px 10px;font-size:11px" data-act="clearUpdatesFeed">Clear Feed</button>
+      </div>
+      <div class="updates-feed-list">
+        ${recentUpdates.slice(0, 8).map(u => {
+          const m = state.mangas.find(x => x.id === u.mangaId);
+          const coverHtml = u.coverKey
+            ? `<div class="updates-feed-cover"><img src="" data-cover="${esc(u.coverKey)}" data-mid="${esc(u.mangaId)}" alt="" referrerpolicy="no-referrer"></div>`
+            : `<div class="updates-feed-cover">📖</div>`;
+          return `<div class="updates-feed-row" data-act="openManga" data-id="${esc(u.mangaId)}">
+            ${coverHtml}
+            <div class="updates-feed-info">
+              <div class="updates-feed-name" title="${esc(u.title)}">${esc(u.title)}</div>
+              <div class="updates-feed-meta">Ch. ${u.prevChapters} → <b>${u.newChapters}</b> (+${u.added}) · ${relTime(u.updatedAt)}</div>
+            </div>
+            <div style="display:flex;gap:5px;flex-shrink:0" onclick="event.stopPropagation()">
+              ${m ? `<button class="btn primary" style="padding:4px 9px;font-size:11px" data-act="openManga" data-id="${m.id}">▶ Read</button>` : ''}
+              ${m ? `<button class="btn" style="padding:4px 9px;font-size:11px" data-act="structure" data-id="${m.id}">Chapters</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>` : '';
+
   const shelfChips = [['all','All'],['reading','Reading'],['completed','Completed'],['plan','Plan to Read'],['hold','On Hold'],['rereading','Re-reading']]
     .map(([k, lbl]) => `<button class="shelf-chip${libraryUI.shelf === k ? ' on' : ''}" data-shelf="${k}">${lbl}</button>`).join('');
   const hasSyncableSeries = visibleMangas.some(m => (isOnlineSource(m.sourceType) && m.mdMangaId) || m.sourceType === 'gdrive');
