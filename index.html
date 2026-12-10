@@ -16,6 +16,8 @@
 <script src="./lib/mangadexParser.js"></script>
 <script src="./lib/altSourcesParser.js"></script>
 <script src="./lib/spreadAlignment.js"></script>
+<script src="./lib/comixSecureFallback.js"></script>
+<script src="./lib/comixBrowserClient.js"></script>
 <style>
   :root{
     --bg:#0e1015; --panel:#161a22; --panel2:#1d222c; --line:#2a3140;
@@ -1944,6 +1946,40 @@ async function ensureOnlineCatalogTags(src = onlineCatalog.source){
   finally{ onlineCatalog.tagsLoading = false; }
 }
 
+function shouldFallbackComixToBrowser(res, data){
+  if(!window.ErlanComixBrowser) return false;
+  if(!res) return true;
+  if(res.status === 403 || res.status === 429 || res.status === 404 || res.status === 405) return true;
+  if(data && data.fallbackToBrowser) return true;
+  if(data && !data.ok && /HTTP 403|HTTP 429|captcha|cloudflare|Comix homepage/i.test(String(data.error || ''))) return true;
+  return false;
+}
+
+async function fetchComixSeriesWithFallback(hid, refresh = false){
+  let res = null;
+  let data = null;
+  let fetchErr = null;
+  try{
+    res = await fetch(onlineSeriesDetailEndpoint('comix', hid, refresh));
+    const ct = res.headers.get('content-type') || '';
+    if(ct.includes('application/json')){
+      data = await res.json().catch(() => null);
+    }
+    if(res.ok && data && data.ok) return { res, data };
+  }catch(err){
+    fetchErr = err;
+  }
+  if(shouldFallbackComixToBrowser(res, data)){
+    const directData = await window.ErlanComixBrowser.fetchComixSeriesDirect(hid);
+    return {
+      res: { ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }) },
+      data: directData
+    };
+  }
+  if(fetchErr) throw fetchErr;
+  return { res, data };
+}
+
 let onlineCatalogSeq = 0;
 let onlineCatalogAbort = null;
 async function fetchOnlineCatalogList(){
@@ -1967,22 +2003,76 @@ async function fetchOnlineCatalogList(){
     } else {
       path = `/api/mangadex/list?q=${encodeURIComponent(onlineCatalog.query)}&lang=${encodeURIComponent(onlineCatalog.lang)}&limit=18${tagParam}`;
     }
-    const res = await fetch(apiEndpoint(path), ac ? { signal: ac.signal } : undefined);
+
+    let res = null;
+    let data = null;
+    let fetchErr = null;
+    try{
+      res = await fetch(apiEndpoint(path), ac ? { signal: ac.signal } : undefined);
+    }catch(err){
+      if(err && err.name === 'AbortError') throw err;
+      fetchErr = err;
+    }
     if(seq !== onlineCatalogSeq) return;
-    const ct = res.headers.get('content-type') || '';
-    if(res.status === 404 || res.status === 405 || !ct.includes('application/json')){
+
+    const ct = res ? (res.headers.get('content-type') || '') : '';
+    const isJson = Boolean(res && ct.includes('application/json'));
+    if(isJson){
+      data = await res.json().catch(() => null);
+    }
+    if(seq !== onlineCatalogSeq) return;
+
+    if(src === 'comix' && (!res || !isJson || !res.ok || !data?.ok) && shouldFallbackComixToBrowser(res, data)){
+      const directData = await window.ErlanComixBrowser.fetchComixListDirect({
+        q: onlineCatalog.query,
+        tag: onlineCatalog.tag
+      });
+      if(seq !== onlineCatalogSeq) return;
+      onlineCatalog.backendMissing = false;
+      onlineCatalog.items = (directData.mangas || []).map(x => ({ ...x, source: 'comix' }));
+      onlineCatalog.unavailable = [];
+      onlineCatalog.sourceStats = [];
+      return;
+    }
+
+    if(fetchErr) throw fetchErr;
+    if(res.status === 404 || res.status === 405 || !isJson){
       onlineCatalog.backendMissing = true;
       onlineCatalog.items = [];
       onlineCatalog.unavailable = [];
       onlineCatalog.sourceStats = [];
       return;
     }
-    const data = await res.json();
-    if(seq !== onlineCatalogSeq) return;
-    if(!res.ok || !data.ok) throw new Error(data?.error || `Could not load ${onlineSourceLabel(src)} catalog`);
-    onlineCatalog.items = (data.mangas || []).map(x => ({ ...x, source: x.source || src }));
+    if(!res.ok || !data?.ok) throw new Error(data?.error || `Could not load ${onlineSourceLabel(src)} catalog`);
+
+    let items = (data.mangas || []).map(x => ({ ...x, source: x.source || src }));
+    let stats = Array.isArray(data.sourceStats) ? data.sourceStats.slice() : [];
+
+    if(src === 'all' && window.ErlanComixBrowser){
+      const cmxStatIdx = stats.findIndex(s => s.source === 'comix');
+      const cmxFailed = cmxStatIdx >= 0 && !stats[cmxStatIdx].ok;
+      if(cmxFailed && (stats[cmxStatIdx].fallbackToBrowser || onlineCatalog.query !== undefined)){
+        try{
+          const cmxDirect = await window.ErlanComixBrowser.fetchComixListDirect(
+            { q: onlineCatalog.query, tag: onlineCatalog.tag },
+            { fromUnified: true }
+          );
+          if(seq !== onlineCatalogSeq) return;
+          if(cmxDirect?.ok && Array.isArray(cmxDirect.mangas) && cmxDirect.mangas.length){
+            const topCmx = cmxDirect.mangas.slice(0, 6).map(x => ({ ...x, source: 'comix' }));
+            const merged = [...items, ...topCmx];
+            items = window.ErlanAltSourcesParser?.rankMultiSourceResults
+              ? window.ErlanAltSourcesParser.rankMultiSourceResults(merged, onlineCatalog.query).slice(0, 30)
+              : merged.slice(0, 30);
+            stats[cmxStatIdx] = { source: 'comix', label: 'Comix', ok: true, count: topCmx.length };
+          }
+        }catch(_){}
+      }
+    }
+
+    onlineCatalog.items = items;
     onlineCatalog.unavailable = data.unavailableMatches || [];
-    onlineCatalog.sourceStats = Array.isArray(data.sourceStats) ? data.sourceStats : [];
+    onlineCatalog.sourceStats = stats;
   }catch(e){
     if(e && e.name === 'AbortError') return;
     if(seq !== onlineCatalogSeq) return;
@@ -2090,8 +2180,10 @@ function openOnlinePreviewModal(mdMangaId, isUnavailable = false, sourceHint = '
   if((!item.description || !item.author || !item.genres?.length) && isAltOnlineSource(src) && !item._fetchingMeta){
     item._fetchingMeta = true;
     renderPreviewContent();
-    fetch(onlineSeriesDetailEndpoint(src, item.id, false))
-      .then(r => r.json())
+    const fetchMetaPromise = src === 'comix'
+      ? fetchComixSeriesWithFallback(item.id, false).then(({ data }) => data)
+      : fetch(onlineSeriesDetailEndpoint(src, item.id, false)).then(r => r.json());
+    fetchMetaPromise
       .then(d => {
         if(d && d.ok && d.manga){
           if(d.manga.description) item.description = d.manga.description;
@@ -2200,19 +2292,25 @@ async function addOrOpenOnlineSeries(mdMangaId, openReaderNow = false, langOverr
   }
   showToastText(`🌐 Fetching ${onlineSourceLabel(src)} chapters…`);
   try{
-    const url = src === 'mangadex'
-      ? apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(mdMangaId)}?lang=${encodeURIComponent(targetLang)}`)
-      : onlineSeriesDetailEndpoint(src, mdMangaId, false);
-    const res = await fetch(url);
-    const ct = res.headers.get('content-type') || '';
-    if(!ct.includes('application/json')){
-      onlineCatalog.backendMissing = true;
-      renderLibrary();
-      await uiAlert('Online browsing needs a running ErlanYomi backend server (static GitHub Pages cannot query external catalogs directly).');
-      return;
+    let res = null;
+    let data = null;
+    if(src === 'comix'){
+      ({ res, data } = await fetchComixSeriesWithFallback(mdMangaId, false));
+    } else {
+      const url = src === 'mangadex'
+        ? apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(mdMangaId)}?lang=${encodeURIComponent(targetLang)}`)
+        : onlineSeriesDetailEndpoint(src, mdMangaId, false);
+      res = await fetch(url);
+      const ct = res.headers.get('content-type') || '';
+      if(!ct.includes('application/json')){
+        onlineCatalog.backendMissing = true;
+        renderLibrary();
+        await uiAlert('Online browsing needs a running ErlanYomi backend server (static GitHub Pages cannot query external catalogs directly).');
+        return;
+      }
+      data = await res.json();
     }
-    const data = await res.json();
-    if(!res.ok || !data.ok) throw new Error(data?.error || 'Could not load manga chapters');
+    if(!res.ok || !data?.ok) throw new Error(data?.error || 'Could not load manga chapters');
     if(!data.volumes || !data.volumes.length){
       if(src === 'mangadex'){
         showUnavailableLangModal(
@@ -2267,14 +2365,20 @@ async function syncOnlineManga(id){
   const src = m.sourceType;
   showToastText(`🔄 Checking ${onlineSourceLabel(src)} for new chapters…`);
   try{
-    const url = src === 'mangadex'
-      ? apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(m.mdMangaId)}?lang=${encodeURIComponent(m.mdLang || 'en')}&refresh=1`)
-      : onlineSeriesDetailEndpoint(src, m.mdMangaId, true);
-    const res = await fetch(url);
-    const ct = res.headers.get('content-type') || '';
-    if(!ct.includes('application/json')) throw new Error(`Backend server required to sync ${onlineSourceLabel(src)} chapters`);
-    const data = await res.json();
-    if(!res.ok || !data.ok) throw new Error(data?.error || 'Sync failed');
+    let res = null;
+    let data = null;
+    if(src === 'comix'){
+      ({ res, data } = await fetchComixSeriesWithFallback(m.mdMangaId, true));
+    } else {
+      const url = src === 'mangadex'
+        ? apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(m.mdMangaId)}?lang=${encodeURIComponent(m.mdLang || 'en')}&refresh=1`)
+        : onlineSeriesDetailEndpoint(src, m.mdMangaId, true);
+      res = await fetch(url);
+      const ct = res.headers.get('content-type') || '';
+      if(!ct.includes('application/json')) throw new Error(`Backend server required to sync ${onlineSourceLabel(src)} chapters`);
+      data = await res.json();
+    }
+    if(!res.ok || !data?.ok) throw new Error(data?.error || 'Sync failed');
     const prevCh = m.volumes.reduce((s, v) => s + v.chapters.length, 0);
     mergeOnlineVolumesIntoManga(m, data);
     const nextCh = m.volumes.reduce((s, v) => s + v.chapters.length, 0);
@@ -2407,16 +2511,22 @@ async function checkAllLibraryUpdates(opts = {}){
     const prevLabel = latestChapterLabelOfManga(m);
     try{
       if(isOnlineSource(m.sourceType) && m.mdMangaId){
-        const url = m.sourceType === 'mangadex'
-          ? apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(m.mdMangaId)}?lang=${encodeURIComponent(m.mdLang || 'en')}&refresh=1`)
-          : onlineSeriesDetailEndpoint(m.sourceType, m.mdMangaId, true);
-        const res = await fetch(url);
-        const ct = res.headers.get('content-type') || '';
-        if(!res.ok || !ct.includes('application/json')){
-          const errBody = ct.includes('application/json') ? await res.json().catch(() => null) : null;
-          throw new Error(errBody?.error || `HTTP ${res.status}`);
+        let res = null;
+        let data = null;
+        if(m.sourceType === 'comix'){
+          ({ res, data } = await fetchComixSeriesWithFallback(m.mdMangaId, true));
+        } else {
+          const url = m.sourceType === 'mangadex'
+            ? apiEndpoint(`/api/mangadex/manga/${encodeURIComponent(m.mdMangaId)}?lang=${encodeURIComponent(m.mdLang || 'en')}&refresh=1`)
+            : onlineSeriesDetailEndpoint(m.sourceType, m.mdMangaId, true);
+          res = await fetch(url);
+          const ct = res.headers.get('content-type') || '';
+          if(!res.ok || !ct.includes('application/json')){
+            const errBody = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+            throw new Error(errBody?.error || `HTTP ${res.status}`);
+          }
+          data = await res.json();
         }
-        const data = await res.json();
         if(!data?.ok || !Array.isArray(data.volumes)){
           throw new Error(data?.error || 'Could not load chapter list');
         }
@@ -4326,11 +4436,23 @@ async function ensureChapterReady(m, ch, forceRefresh = false){
     } else {
       chapterReq = `/api/mangadex/chapter/${encodeURIComponent(ch.mdChapterId)}${forceRefresh ? '?refresh=1' : ''}`;
     }
-    const res = await fetch(apiEndpoint(chapterReq));
-    const ct = res.headers.get('content-type') || '';
-    if(!ct.includes('application/json')) throw new Error('no-mangadex');
-    const data = await res.json();
-    if(!res.ok || !data.ok) throw new Error('no-mangadex');
+    let res = null;
+    let data = null;
+    try{
+      res = await fetch(apiEndpoint(chapterReq));
+      const ct = res.headers.get('content-type') || '';
+      if(ct.includes('application/json')){
+        data = await res.json().catch(() => null);
+      }
+    }catch(err){
+      if(src !== 'comix' || !window.ErlanComixBrowser) throw err;
+    }
+    if(src === 'comix' && (!res || !res.ok || !data?.ok) && shouldFallbackComixToBrowser(res, data)){
+      data = await window.ErlanComixBrowser.fetchComixChapterDirect(ch.mdChapterId);
+    } else {
+      if(!res || !data) throw new Error('no-mangadex');
+      if(!res.ok || !data.ok) throw new Error('no-mangadex');
+    }
     const urls = (data.dataSaverUrls && data.dataSaverUrls.length) ? data.dataSaverUrls : (data.dataUrls || []);
     if(!urls.length) throw new Error('no-mangadex');
     ch.keys = urls;
@@ -7385,6 +7507,8 @@ async function syncAndUpgradeApp(){
       fetch('./lib/altSourcesParser.js', { cache: 'reload' }).catch(() => {}),
       fetch('./lib/analytics.js', { cache: 'reload' }).catch(() => {}),
       fetch('./lib/spreadAlignment.js', { cache: 'reload' }).catch(() => {}),
+      fetch('./lib/comixSecureFallback.js', { cache: 'reload' }).catch(() => {}),
+      fetch('./lib/comixBrowserClient.js', { cache: 'reload' }).catch(() => {}),
       fetch('./sw.js', { cache: 'reload' }).catch(() => {})
     ]);
   }catch(_){}

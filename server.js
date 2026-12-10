@@ -40,7 +40,7 @@ const {
   rankMultiSourceResults,
   isAllowedAltImageUrl
 } = require('./lib/altSourcesParser');
-const { COMIX_ORIGINS, callComixApi } = require('./lib/comixClient');
+const { COMIX_ORIGINS, callComixApi, getLatestSecureCode } = require('./lib/comixClient');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -1172,6 +1172,30 @@ async function fetchComixList(query = {}) {
   return payload;
 }
 
+function sendComixError(res, err, fallbackMsg) {
+  const statusCode = err?.statusCode === 403 || err?.statusCode === 429 ? err.statusCode : 502;
+  const fallbackToBrowser = Boolean(
+    err?.fallbackToBrowser
+    || err?.statusCode === 403
+    || err?.statusCode === 429
+    || /HTTP 403|HTTP 429|captcha|cloudflare/i.test(err?.message || '')
+  );
+  res.status(statusCode).json({
+    ok: false,
+    fallbackToBrowser,
+    error: err?.message || fallbackMsg
+  });
+}
+
+app.get('/api/comix/secure-module', (req, res) => {
+  const code = getLatestSecureCode();
+  if (!code) {
+    return res.status(404).json({ ok: false, error: 'Security module unavailable' });
+  }
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.json({ ok: true, code });
+});
+
 app.get('/api/comix/list', async (req, res) => {
   try {
     const payload = await fetchComixList(req.query);
@@ -1179,7 +1203,7 @@ app.get('/api/comix/list', async (req, res) => {
     res.json(payload);
   } catch (err) {
     console.error('Comix list error:', err);
-    res.status(502).json({ ok: false, error: err.message || 'Could not reach Comix' });
+    sendComixError(res, err, 'Could not reach Comix');
   }
 });
 
@@ -1190,7 +1214,7 @@ app.get('/api/comix/manga', async (req, res) => {
     res.json(payload);
   } catch (err) {
     console.error('Comix manga error:', err);
-    res.status(502).json({ ok: false, error: err.message || 'Could not load Comix series' });
+    sendComixError(res, err, 'Could not load Comix series');
   }
 });
 
@@ -1201,7 +1225,7 @@ app.get('/api/comix/manga/:hid', async (req, res) => {
     res.json(payload);
   } catch (err) {
     console.error('Comix manga error:', err);
-    res.status(502).json({ ok: false, error: err.message || 'Could not load Comix series' });
+    sendComixError(res, err, 'Could not load Comix series');
   }
 });
 
@@ -1226,7 +1250,7 @@ app.get('/api/comix/chapter', async (req, res) => {
     res.json(payload);
   } catch (err) {
     console.error('Comix chapter error:', err);
-    res.status(502).json({ ok: false, error: err.message || 'Could not resolve Comix chapter' });
+    sendComixError(res, err, 'Could not resolve Comix chapter');
   }
 });
 
@@ -1302,7 +1326,19 @@ app.get('/api/online/search-all', async (req, res) => {
         combined.push(...list);
         sourceStats.push({ source: s.key, label: s.label, ok: true, count: list.length });
       } else {
-        sourceStats.push({ source: s.key, label: s.label, ok: false, count: 0 });
+        const reason = result.status === 'rejected' ? result.reason : null;
+        sourceStats.push({
+          source: s.key,
+          label: s.label,
+          ok: false,
+          count: 0,
+          fallbackToBrowser: Boolean(
+            reason?.fallbackToBrowser
+            || reason?.statusCode === 403
+            || reason?.statusCode === 429
+            || /HTTP 403|HTTP 429|captcha|cloudflare/i.test(reason?.message || '')
+          )
+        });
       }
     });
 
@@ -1487,6 +1523,8 @@ const STATIC_ASSETS = [
   ['/lib/mangadexParser.js', path.join(__dirname, 'lib', 'mangadexParser.js'), 'application/javascript; charset=utf-8'],
   ['/lib/altSourcesParser.js', path.join(__dirname, 'lib', 'altSourcesParser.js'), 'application/javascript; charset=utf-8'],
   ['/lib/spreadAlignment.js', path.join(__dirname, 'lib', 'spreadAlignment.js'), 'application/javascript; charset=utf-8'],
+  ['/lib/comixSecureFallback.js', path.join(__dirname, 'lib', 'comixSecureFallback.js'), 'application/javascript; charset=utf-8'],
+  ['/lib/comixBrowserClient.js', path.join(__dirname, 'lib', 'comixBrowserClient.js'), 'application/javascript; charset=utf-8'],
   ['/lib/default-drive-catalog.json', path.join(__dirname, 'lib', 'default-drive-catalog.json'), 'application/json; charset=utf-8'],
   ['/sw.js', path.join(__dirname, 'sw.js'), 'application/javascript; charset=utf-8'],
   ['/manifest.webmanifest', path.join(__dirname, 'manifest.webmanifest'), 'application/manifest+json; charset=utf-8'],

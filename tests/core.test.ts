@@ -596,21 +596,34 @@ test('spreadAlignment pairs, shifts, inserts/removes empty spacers, handles wide
   assert.deepEqual(cfg.emptyBefore, [1]);
 });
 
-test('comixClient classifies captcha/Cloudflare 403 errors and runs secure VM session', () => {
+import comixBrowserClient from '../lib/comixBrowserClient.js';
+
+test('comixClient classifies captcha/Cloudflare 403 errors, exposes fallback bundle, and runs dynamic secure VM session', () => {
   const capErr = comixClient.classify403Error(403, '{"message":"captcha_required"}', 'https://comix.li');
   assert.equal(capErr.statusCode, 403);
   assert.equal(capErr.isCaptcha, true);
+  assert.equal(capErr.fallbackToBrowser, true);
   assert.match(capErr.message, /captcha/i);
 
   const cfErr = comixClient.classify403Error(403, '<html><title>Just a moment...</title>cf-browser-verification</html>', 'https://comix.li');
   assert.equal(cfErr.statusCode, 403);
   assert.equal(cfErr.isCloudflare, true);
+  assert.equal(cfErr.fallbackToBrowser, true);
   assert.match(cfErr.message, /Cloudflare HTTP 403/i);
 
-  const fakeSecJs = 'function Ya(ax){ax.interceptors.request.use(c=>c);} function Q(){} function _a(){} function $a(){} export{Ya};';
+  assert.ok(typeof comixClient.getLatestSecureCode() === 'string' && comixClient.getLatestSecureCode().length > 10000);
+
+  const fakeSecJs = 'function ab12(ax){ax.interceptors.request.use(c=>c);} function cd34(){} export{ab12 as r, cd34 as i};';
   const session = comixClient.buildSecureVmSession(fakeSecJs, 'https://comix.li');
   assert.equal(session.origin, 'https://comix.li');
   assert.equal(session.reqHooks.length, 1);
+
+  const bSession = comixBrowserClient.buildBrowserSession(comixClient.getLatestSecureCode(), 'https://comix.li');
+  assert.equal(bSession.origin, 'https://comix.li');
+  assert.ok(bSession.reqHooks.length >= 1);
+  assert.ok(bSession.resHooks.length >= 1);
+  assert.equal(comixBrowserClient.normalizeComixTag('yuri', true), '13');
+  assert.equal(comixBrowserClient.normalizeComixTag('13', false), '13');
 });
 
 
